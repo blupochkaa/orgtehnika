@@ -1,4 +1,22 @@
 services:
+  env-check:
+    image: busybox:1.37
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ "$$POSTGRES_PASSWORD" = "CHANGE_ME_BEFORE_USE" ]; then
+          echo "Set a private POSTGRES_PASSWORD in .env before startup." >&2
+          exit 1
+        fi
+        if [ "$$POSTGRES_PASSWORD_URLENCODED" = "CHANGE_ME_BEFORE_USE" ]; then
+          echo "Set the URL-encoded POSTGRES_PASSWORD_URLENCODED in .env before startup." >&2
+          exit 1
+        fi
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_URLENCODED: ${POSTGRES_PASSWORD_URLENCODED:?Set URL-encoded POSTGRES_PASSWORD_URLENCODED in .env}
+    restart: "no"
+
   postgres:
     image: postgres:17-alpine
     environment:
@@ -14,6 +32,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    depends_on:
+      env-check:
+        condition: service_completed_successfully
 
   api:
     build:
@@ -30,6 +51,8 @@ services:
       - ./apps/api:/workspace/apps/api
       - ./packages/contracts:/workspace/packages/contracts
     depends_on:
+      env-check:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
 
@@ -46,6 +69,9 @@ services:
     volumes:
       - ./apps/web:/workspace/apps/web
       - ./packages/contracts:/workspace/packages/contracts
+    depends_on:
+      env-check:
+        condition: service_completed_successfully
 
   caddy:
     image: caddy:2-alpine
