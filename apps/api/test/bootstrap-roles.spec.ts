@@ -41,6 +41,8 @@ describe('PostgreSQL role bootstrap', () => {
             'exec',
             containerName,
             'pg_isready',
+            '--host',
+            '127.0.0.1',
             '--username',
             'bootstrap',
             '--dbname',
