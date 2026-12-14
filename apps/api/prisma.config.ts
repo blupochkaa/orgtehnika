@@ -1,4 +1,7 @@
 import { defineConfig, env } from 'prisma/config';
+import { loadProjectEnvironment } from './src/environment.js';
+
+loadProjectEnvironment();
 
 const shadowDatabaseUrl = process.env.SHADOW_DATABASE_URL;
 
