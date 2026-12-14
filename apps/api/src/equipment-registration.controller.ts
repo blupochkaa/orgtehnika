@@ -1,12 +1,18 @@
 import {
   Body,
   Controller,
+  Get,
   Post,
+  Query,
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import type { Equipment } from '@prisma/client';
+import {
+  EquipmentListService,
+  type EquipmentListResponse,
+} from './equipment-list.service.js';
 import { EquipmentRegistrationService } from './equipment-registration.service.js';
 
 interface AuthenticatedRequest extends Request {
@@ -15,7 +21,17 @@ interface AuthenticatedRequest extends Request {
 
 @Controller('equipment')
 export class EquipmentRegistrationController {
-  constructor(private readonly registration: EquipmentRegistrationService) {}
+  constructor(
+    private readonly registration: EquipmentRegistrationService,
+    private readonly equipmentList: EquipmentListService,
+  ) {}
+
+  @Get()
+  getList(
+    @Query() query: Record<string, unknown>,
+  ): Promise<EquipmentListResponse> {
+    return this.equipmentList.list(query);
+  }
 
   @Post()
   register(
