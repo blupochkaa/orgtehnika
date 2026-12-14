@@ -48,6 +48,7 @@ BEGIN
     JOIN pg_roles granted ON granted.oid = m.roleid
     JOIN pg_roles member ON member.oid = m.member
     WHERE member.rolname IN ('app_runtime', 'db_migrator')
+       OR granted.rolname IN ('app_runtime', 'db_migrator')
   LOOP
     EXECUTE format('REVOKE %I FROM %I', item.granted_role, item.member_role);
   END LOOP;
