@@ -2,6 +2,15 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
 describe('Prisma schema', () => {
+  it('names the operation author actorUserId and maps it to the existing user_id column', async () => {
+    const schema = await readFile(new URL('../prisma/schema.prisma', import.meta.url), 'utf8');
+
+    expect(schema).toMatch(/actorUserId\s+String\s+@map\("user_id"\)\s+@db\.Uuid/);
+    expect(schema).toMatch(
+      /user\s+User\s+@relation\("OperationAuthor",\s*fields:\s*\[\s*actorUserId\s*\],\s*references:\s*\[\s*id\s*\],\s*onDelete:\s*Restrict,\s*onUpdate:\s*Restrict\s*\)/,
+    );
+  });
+
   it('models both write-off decision foreign keys', async () => {
     const schema = await readFile(new URL('../prisma/schema.prisma', import.meta.url), 'utf8');
 

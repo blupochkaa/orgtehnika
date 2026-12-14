@@ -2,6 +2,7 @@ export interface EquipmentRegistrationInput {
   inventoryNumber: string;
   name: string;
   type: string;
+  description?: string;
   cabinetId?: string;
   warehouseId?: string;
 }
@@ -14,6 +15,37 @@ export interface EquipmentRegistrationInputError {
 export type EquipmentRegistrationInputResult =
   | { success: true; value: EquipmentRegistrationInput }
   | { success: false; errors: EquipmentRegistrationInputError[] };
+
+const allowedFields = new Set([
+  'inventoryNumber',
+  'name',
+  'type',
+  'description',
+  'cabinetId',
+  'warehouseId',
+]);
+
+const serverManagedFields = new Set([
+  'id',
+  'registrationDate',
+  'registeredAt',
+  'usageStatus',
+  'status',
+  'technicalState',
+  'userId',
+  'actorUserId',
+  'occurredAt',
+  'equipmentId',
+  'roomId',
+  'employeeId',
+  'repairOrganizationId',
+  'fromLocationType',
+  'fromLocationId',
+  'fromLocationLabel',
+  'toLocationType',
+  'toLocationId',
+  'toLocationLabel',
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -57,15 +89,30 @@ export function validateEquipmentRegistrationInput(
   }
 
   const errors: EquipmentRegistrationInputError[] = [];
-  for (const field of ['id', 'registrationDate', 'usageStatus', 'technicalState']) {
+  for (const field of serverManagedFields) {
     if (Object.prototype.hasOwnProperty.call(input, field)) {
       errors.push({ field, code: 'server_managed' });
+    }
+  }
+  for (const field of Object.keys(input)) {
+    if (!allowedFields.has(field) && !serverManagedFields.has(field)) {
+      errors.push({ field, code: 'unsupported_field' });
     }
   }
 
   const inventoryNumber = getRequiredString(input, 'inventoryNumber', 64, errors, true);
   const name = getRequiredString(input, 'name', 200, errors);
   const type = getRequiredString(input, 'type', 100, errors);
+  let description: string | undefined;
+  if (Object.prototype.hasOwnProperty.call(input, 'description')) {
+    if (typeof input.description !== 'string') {
+      errors.push({ field: 'description', code: 'invalid_type' });
+    } else if (Array.from(input.description).length > 2000) {
+      errors.push({ field: 'description', code: 'too_long' });
+    } else {
+      description = input.description;
+    }
+  }
 
   const hasCabinetId = Object.prototype.hasOwnProperty.call(input, 'cabinetId');
   const hasWarehouseId = Object.prototype.hasOwnProperty.call(input, 'warehouseId');
@@ -101,6 +148,7 @@ export function validateEquipmentRegistrationInput(
       inventoryNumber,
       name,
       type,
+      ...(description !== undefined ? { description } : {}),
       ...(cabinetId !== undefined ? { cabinetId } : {}),
       ...(warehouseId !== undefined ? { warehouseId } : {}),
     },

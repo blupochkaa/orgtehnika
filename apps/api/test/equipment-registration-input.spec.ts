@@ -61,6 +61,24 @@ describe('equipment registration input validation', () => {
         }).success,
       ).toBe(false);
     });
+
+    it('accepts an optional description up to 2000 characters', () => {
+      expect(
+        validateEquipmentRegistrationInput({
+          ...validInput,
+          description: 'x'.repeat(2000),
+        }).success,
+      ).toBe(true);
+    });
+
+    it('rejects a description beyond 2000 characters', () => {
+      expect(
+        validateEquipmentRegistrationInput({
+          ...validInput,
+          description: 'x'.repeat(2001),
+        }).success,
+      ).toBe(false);
+    });
   });
 
   describe('inventory number normalization', () => {
@@ -136,5 +154,47 @@ describe('equipment registration input validation', () => {
         ).toBe(false);
       },
     );
+
+    it.each([
+      'registeredAt',
+      'status',
+      'userId',
+      'actorUserId',
+      'occurredAt',
+      'equipmentId',
+      'roomId',
+      'toLocationId',
+    ])(
+      'rejects client-supplied Prisma server field %s',
+      (field) => {
+        expect(
+          validateEquipmentRegistrationInput({
+            ...validInput,
+            [field]: 'client-value',
+          }).success,
+        ).toBe(false);
+      },
+    );
+
+    it('rejects unsupported request fields instead of silently ignoring them', () => {
+      expect(
+        validateEquipmentRegistrationInput({
+          ...validInput,
+          unexpectedField: 'client-value',
+        }).success,
+      ).toBe(false);
+    });
+
+    it('classifies actorUserId as a server-managed field', () => {
+      expect(
+        validateEquipmentRegistrationInput({
+          ...validInput,
+          actorUserId: '33333333-3333-4333-8333-333333333333',
+        }),
+      ).toMatchObject({
+        success: false,
+        errors: [{ field: 'actorUserId', code: 'server_managed' }],
+      });
+    });
   });
 });
