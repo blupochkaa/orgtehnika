@@ -427,6 +427,53 @@ describe('PostgreSQL database foundation', () => {
     }
   });
 
+  it('preserves the faulty technical state when writing off equipment', async () => {
+    const client = await getConnection().underlyingDriver().connect();
+    const roomId = randomUUID();
+    const repairOrganizationId = randomUUID();
+
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'INSERT INTO room (id, name) VALUES ($1, $2)',
+        [roomId, `Room-${roomId}`],
+      );
+      await client.query(
+        'INSERT INTO repair_organization (id, name) VALUES ($1, $2)',
+        [repairOrganizationId, `Repair-${repairOrganizationId}`],
+      );
+
+      for (const [status, room, repairOrganization] of [
+        ['ожидает ремонта', roomId, null],
+        ['в ремонте', null, repairOrganizationId],
+      ]) {
+        const equipmentId = randomUUID();
+        await client.query(
+          `INSERT INTO equipment (
+            id, inventory_number, name, type, status, technical_state,
+            room_id, repair_organization_id, registered_at
+          ) VALUES ($1, $2, 'Test', 'PC', $3, 'неисправна', $4, $5, NOW())`,
+          [equipmentId, `INV-${equipmentId}`, status, room, repairOrganization],
+        );
+        const result = await client.query(
+          `UPDATE equipment SET status = 'списана', room_id = NULL,
+            repair_organization_id = NULL WHERE id = $1
+           RETURNING status, technical_state, room_id, repair_organization_id`,
+          [equipmentId],
+        );
+        expect(result.rows).toEqual([{
+          status: 'списана',
+          technical_state: 'неисправна',
+          room_id: null,
+          repair_organization_id: null,
+        }]);
+      }
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   it('rejects a write-off operation linked to a decision for different equipment', async () => {
     const client = await getConnection().underlyingDriver().connect();
     const userId = randomUUID();
