@@ -97,37 +97,49 @@ export class EquipmentRegistrationService {
   }
 
   private async findActiveLocation(
-    transaction: Prisma.TransactionClient,
-    input: EquipmentRegistrationInput,
-  ): Promise<{ type: LocationType; id: string; label: string }> {
-    if (input.cabinetId !== undefined) {
-      const room = await transaction.room.findFirst({
-        where: { id: input.cabinetId, isActive: true },
-        select: { id: true, name: true },
-      });
+  transaction: Prisma.TransactionClient,
+  input: EquipmentRegistrationInput,
+): Promise<{ type: LocationType; id: string; label: string }> {
+  if (input.cabinetId !== undefined) {
+    const rows = await transaction.$queryRaw<
+      Array<{ id: string; name: string }>
+    >`
+      SELECT "id", "name"
+      FROM "room"
+      WHERE "id" = ${input.cabinetId}::uuid
+        AND "is_active" = TRUE
+      FOR SHARE
+    `;
 
-      if (!room) {
-        throw this.invalidLocation();
-      }
-
-      return { type: LocationType.ROOM, id: room.id, label: room.name };
-    }
-
-    const warehouse = await transaction.warehouse.findFirst({
-      where: { id: input.warehouseId, isActive: true },
-      select: { id: true, name: true },
-    });
-
-    if (!warehouse) {
-      throw this.invalidLocation();
-    }
+    const room = rows[0];
+    if (!room) throw this.invalidLocation();
 
     return {
-      type: LocationType.WAREHOUSE,
-      id: warehouse.id,
-      label: warehouse.name,
+      type: LocationType.ROOM,
+      id: room.id,
+      label: room.name,
     };
   }
+
+  const rows = await transaction.$queryRaw<
+    Array<{ id: string; name: string }>
+  >`
+    SELECT "id", "name"
+    FROM "warehouse"
+    WHERE "id" = ${input.warehouseId}::uuid
+      AND "is_active" = TRUE
+    FOR SHARE
+  `;
+
+  const warehouse = rows[0];
+  if (!warehouse) throw this.invalidLocation();
+
+  return {
+    type: LocationType.WAREHOUSE,
+    id: warehouse.id,
+    label: warehouse.name,
+  };
+}
 
   private invalidLocation(): BadRequestException {
     return new BadRequestException({

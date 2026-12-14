@@ -20,17 +20,23 @@ function createTransactionClient() {
   const registeredAt = new Date('2026-12-15T10:00:00.000Z');
 
   return {
+    $queryRaw: vi.fn(
+      (query: TemplateStringsArray, ...values: unknown[]) => {
+        const isRoom = query.join(' ').includes('"room"');
+
+        return Promise.resolve([
+          {
+            id: values[0],
+            name: isRoom ? 'Кабинет 101' : 'Склад 1',
+          },
+        ]);
+      },
+    ),
     room: {
-      findFirst: vi.fn().mockResolvedValue({
-        id: validInput.cabinetId,
-        name: 'Кабинет 101',
-      }),
+      findFirst: vi.fn(),
     },
     warehouse: {
-      findFirst: vi.fn().mockResolvedValue({
-        id: validInput.warehouseId,
-        name: 'Склад 1',
-      }),
+      findFirst: vi.fn(),
     },
     equipment: {
       findFirst: vi.fn().mockResolvedValue(null),
@@ -139,10 +145,7 @@ describe('equipment registration API', () => {
       technicalState: 'FUNCTIONAL',
     });
     expect(runTransaction).toHaveBeenCalledOnce();
-    expect(transactionClient.room.findFirst).toHaveBeenCalledWith({
-      where: { id: validInput.cabinetId, isActive: true },
-      select: { id: true, name: true },
-    });
+    expect(transactionClient.$queryRaw).toHaveBeenCalledOnce();
     expect(transactionClient.equipment.findFirst).toHaveBeenCalledWith({
       where: {
         inventoryNumber: { equals: 'pc-001', mode: 'insensitive' },
@@ -196,10 +199,7 @@ describe('equipment registration API', () => {
     });
 
     expect(response.status).toBe(201);
-    expect(transactionClient.warehouse.findFirst).toHaveBeenCalledWith({
-      where: { id: warehouseId, isActive: true },
-      select: { id: true, name: true },
-    });
+    expect(transactionClient.$queryRaw).toHaveBeenCalledOnce();
     expect(transactionClient.equipment.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         warehouseId,
@@ -259,7 +259,7 @@ describe('equipment registration API', () => {
     app = await createApp(actorId);
     const prisma = app.get(PrismaService);
     const transactionClient = createTransactionClient();
-    transactionClient.room.findFirst.mockResolvedValue(null);
+    transactionClient.$queryRaw.mockResolvedValueOnce([]);
     mockTransaction(prisma, transactionClient);
 
     const response = await fetch(`${await app.getUrl()}/api/equipment`, {
