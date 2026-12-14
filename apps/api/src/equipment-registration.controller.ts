@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Param,
   Post,
   Query,
   Req,
@@ -13,6 +14,10 @@ import {
   EquipmentListService,
   type EquipmentListResponse,
 } from './equipment-list.service.js';
+import {
+  EquipmentDetailsService,
+  type EquipmentDetailsResponse,
+} from './equipment-details.service.js';
 import { EquipmentRegistrationService } from './equipment-registration.service.js';
 
 interface AuthenticatedRequest extends Request {
@@ -24,6 +29,7 @@ export class EquipmentRegistrationController {
   constructor(
     private readonly registration: EquipmentRegistrationService,
     private readonly equipmentList: EquipmentListService,
+    private readonly equipmentDetails: EquipmentDetailsService,
   ) {}
 
   @Get()
@@ -31,6 +37,11 @@ export class EquipmentRegistrationController {
     @Query() query: Record<string, unknown>,
   ): Promise<EquipmentListResponse> {
     return this.equipmentList.list(query);
+  }
+
+  @Get(':id')
+  getDetails(@Param('id') id: string): Promise<EquipmentDetailsResponse> {
+    return this.equipmentDetails.getById(id);
   }
 
   @Post()
