@@ -25,14 +25,14 @@ psql -X --set=ON_ERROR_STOP=1 \
 \getenv database_name POSTGRES_DB
 
 SELECT format('CREATE ROLE app_runtime LOGIN PASSWORD %L', :'runtime_password')
-WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_runtime');
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_runtime')
 \gexec
 ALTER ROLE app_runtime WITH
   LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT
   PASSWORD :'runtime_password';
 
 SELECT format('CREATE ROLE db_migrator LOGIN PASSWORD %L', :'migrator_password')
-WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'db_migrator');
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'db_migrator')
 \gexec
 ALTER ROLE db_migrator WITH
   LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT
