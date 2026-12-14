@@ -729,6 +729,84 @@ describe('PostgreSQL database foundation', () => {
     }
   });
 
+  it('rejects destination snapshots on write-offs from storage and repair', async () => {
+    const client = await getConnection().underlyingDriver().connect();
+    const userId = randomUUID();
+    const roomId = randomUUID();
+    const repairOrganizationId = randomUUID();
+    const decisionId = randomUUID();
+    const availableEquipmentId = randomUUID();
+    const inRepairEquipmentId = randomUUID();
+
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO users (id, username, password_hash) VALUES ($1, $2, 'test-hash')`,
+        [userId, `user-${userId}`],
+      );
+      await client.query('INSERT INTO room (id, name) VALUES ($1, $2)', [
+        roomId, `Room-${roomId}`,
+      ]);
+      await client.query('INSERT INTO repair_organization (id, name) VALUES ($1, $2)', [
+        repairOrganizationId, `Repair-${repairOrganizationId}`,
+      ]);
+      await client.query(
+        `INSERT INTO equipment (
+          id, inventory_number, name, type, status, technical_state, room_id, registered_at
+        ) VALUES ($1, $2, 'Test', 'PC', 'доступна', 'исправна', $3, NOW())`,
+        [availableEquipmentId, `INV-${availableEquipmentId}`, roomId],
+      );
+      await client.query(
+        `INSERT INTO equipment (
+          id, inventory_number, name, type, status, technical_state,
+          repair_organization_id, registered_at
+        ) VALUES ($1, $2, 'Test', 'PC', 'в ремонте', 'неисправна', $3, NOW())`,
+        [inRepairEquipmentId, `INV-${inRepairEquipmentId}`, repairOrganizationId],
+      );
+      await client.query(
+        `INSERT INTO writeoff_decision (id, equipment_id, reason, decided_at, approved_by_user_id)
+         VALUES ($1, $2, 'Approved', NOW(), $3)`,
+        [decisionId, inRepairEquipmentId, userId],
+      );
+
+      for (const [equipmentId, locationType, locationId, statusBefore, reason, decision] of [
+        [availableEquipmentId, 'кабинет', roomId, 'доступна', 'Approved', null],
+        [inRepairEquipmentId, 'ремонтная организация', repairOrganizationId, 'в ремонте', null, decisionId],
+      ]) {
+        await client.query('SAVEPOINT destination_snapshot');
+        await expect(client.query(
+          `INSERT INTO operation (
+            id, equipment_id, user_id, type, occurred_at,
+            from_location_type, from_location_id, from_location_label,
+            to_location_type, to_location_id, to_location_label,
+            status_before, status_after, reason, writeoff_decision_id
+          ) VALUES (
+            $1, $2, $3, 'списание', NOW(), $4, $5, 'Source',
+            'кабинет', $6, 'Destination', $7, 'списана', $8, $9
+          )`,
+          [randomUUID(), equipmentId, userId, locationType, locationId, roomId,
+            statusBefore, reason, decision],
+        )).rejects.toThrow('operation_type_snapshot_check');
+        await client.query('ROLLBACK TO SAVEPOINT destination_snapshot');
+        await expect(client.query(
+          `INSERT INTO operation (
+            id, equipment_id, user_id, type, occurred_at,
+            from_location_type, from_location_id, from_location_label,
+            status_before, status_after, reason, writeoff_decision_id
+          ) VALUES (
+            $1, $2, $3, 'списание', NOW(), $4, $5, 'Source',
+            $6, 'списана', $7, $8
+          )`,
+          [randomUUID(), equipmentId, userId, locationType, locationId,
+            statusBefore, reason, decision],
+        )).resolves.toBeDefined();
+      }
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   it('rejects accounting snapshots on registration operations', async () => {
     const client = await getConnection().underlyingDriver().connect();
     const userId = randomUUID();
