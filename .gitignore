@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build and test output
+dist/
+coverage/
+playwright-report/
+test-results/
+.vite/
+.vitest/
+*.tsbuildinfo
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+certs/
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# Generated Prisma client
+apps/api/src/generated/
+
+# Logs and temporary files
+*.log
+npm-debug.log*
+*.tmp
+*.swp
+
+# Operating system files
+.DS_Store
+Thumbs.db

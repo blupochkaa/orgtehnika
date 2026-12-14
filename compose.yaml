@@ -1,0 +1,69 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-orgtehnika}
+      POSTGRES_USER: ${POSTGRES_USER:-orgtehnika}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ["npm", "run", "start:dev", "--workspace", "@orgtehnika/api"]
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-orgtehnika}:${POSTGRES_PASSWORD_URLENCODED:?Set URL-encoded POSTGRES_PASSWORD_URLENCODED in .env}@postgres:5432/${POSTGRES_DB:-orgtehnika}?schema=public"
+    ports:
+      - "127.0.0.1:${API_PORT:-3000}:3000"
+    volumes:
+      - ./apps/api:/workspace/apps/api
+      - ./packages/contracts:/workspace/packages/contracts
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    command: ["npm", "run", "dev", "--workspace", "@orgtehnika/web", "--", "--host", "0.0.0.0"]
+    environment:
+      API_PROXY_TARGET: http://api:3000
+      LAN_HOST: ${LAN_HOST:-localhost}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-5173}:5173"
+    volumes:
+      - ./apps/web:/workspace/apps/web
+      - ./packages/contracts:/workspace/packages/contracts
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["lan"]
+    environment:
+      LAN_HOST: ${LAN_HOST:-localhost}
+    ports:
+      - "${LAN_BIND_ADDRESS:-0.0.0.0}:${LAN_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/etc/caddy/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - web
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
