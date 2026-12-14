@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import {
   EquipmentStatus,
@@ -33,67 +34,88 @@ export class EquipmentRegistrationService {
       });
     }
 
-    return this.prisma.$transaction(async (transaction) => {
-      const location = await this.findActiveLocation(transaction, validation.value);
-      const existingEquipment = await transaction.equipment.findFirst({
-        where: {
-          inventoryNumber: {
-            equals: validation.value.inventoryNumber,
-            mode: 'insensitive',
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const location = await this.findActiveLocation(transaction, validation.value);
+        const existingEquipment = await transaction.equipment.findFirst({
+          where: {
+            inventoryNumber: {
+              equals: validation.value.inventoryNumber,
+              mode: 'insensitive',
+            },
           },
-        },
-        select: { id: true },
-      });
-
-      if (existingEquipment) {
-        throw this.duplicateInventoryNumber();
-      }
-
-      const occurredAt = new Date();
-      let equipment: Equipment;
-      try {
-        equipment = await transaction.equipment.create({
-          data: {
-            inventoryNumber: validation.value.inventoryNumber,
-            name: validation.value.name,
-            type: validation.value.type,
-            status: EquipmentStatus.AVAILABLE,
-            technicalState: TechnicalState.FUNCTIONAL,
-            roomId: validation.value.cabinetId ?? null,
-            warehouseId: validation.value.warehouseId ?? null,
-            employeeId: null,
-            repairOrganizationId: null,
-            registeredAt: occurredAt,
-            description: validation.value.description ?? null,
-          },
+          select: { id: true },
         });
-      } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === 'P2002'
-        ) {
+
+        if (existingEquipment) {
           throw this.duplicateInventoryNumber();
         }
 
-        throw error;
+        const occurredAt = new Date();
+        let equipment: Equipment;
+        try {
+          equipment = await transaction.equipment.create({
+            data: {
+              inventoryNumber: validation.value.inventoryNumber,
+              name: validation.value.name,
+              type: validation.value.type,
+              status: EquipmentStatus.AVAILABLE,
+              technicalState: TechnicalState.FUNCTIONAL,
+              roomId: validation.value.cabinetId ?? null,
+              warehouseId: validation.value.warehouseId ?? null,
+              employeeId: null,
+              repairOrganizationId: null,
+              registeredAt: occurredAt,
+              description: validation.value.description ?? null,
+            },
+          });
+        } catch (error) {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2002'
+          ) {
+            throw this.duplicateInventoryNumber();
+          }
+
+          throw error;
+        }
+
+        await transaction.operation.create({
+          data: {
+            equipmentId: equipment.id,
+            actorUserId: userId,
+            type: OperationType.REGISTRATION,
+            occurredAt,
+            toLocationType: location.type,
+            toLocationId: location.id,
+            toLocationLabel: location.label,
+            statusAfter: EquipmentStatus.AVAILABLE,
+            technicalStateAfter: TechnicalState.FUNCTIONAL,
+          },
+        });
+
+        return equipment;
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientInitializationError) {
+        throw new ServiceUnavailableException({
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'База данных временно недоступна. Повторите попытку позже.',
+        });
       }
 
-      await transaction.operation.create({
-        data: {
-          equipmentId: equipment.id,
-          actorUserId: userId,
-          type: OperationType.REGISTRATION,
-          occurredAt,
-          toLocationType: location.type,
-          toLocationId: location.id,
-          toLocationLabel: location.label,
-          statusAfter: EquipmentStatus.AVAILABLE,
-          technicalStateAfter: TechnicalState.FUNCTIONAL,
-        },
-      });
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        ['P1001', 'P1002', 'P1017'].includes(error.code)
+      ) {
+        throw new ServiceUnavailableException({
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'База данных временно недоступна. Повторите попытку позже.',
+        });
+      }
 
-      return equipment;
-    });
+      throw error;
+    }
   }
 
   private async findActiveLocation(

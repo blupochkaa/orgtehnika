@@ -316,4 +316,52 @@ describe('equipment registration API', () => {
     });
     expect(transactionClient.operation.create).not.toHaveBeenCalled();
   });
+
+  it('maps a database initialization error to HTTP 503', async () => {
+    app = await createApp(actorId);
+    const prisma = app.get(PrismaService);
+    const runTransaction = mockTransaction(prisma, createTransactionClient());
+    runTransaction.mockRejectedValue(
+      new Prisma.PrismaClientInitializationError(
+        'Database unavailable',
+        '7.10.1',
+      ),
+    );
+
+    const response = await fetch(`${await app.getUrl()}/api/equipment`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(validInput),
+    });
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      code: 'DATABASE_UNAVAILABLE',
+      message: 'База данных временно недоступна. Повторите попытку позже.',
+    });
+  });
+
+  it('maps a P1001 database connection error to HTTP 503', async () => {
+    app = await createApp(actorId);
+    const prisma = app.get(PrismaService);
+    const runTransaction = mockTransaction(prisma, createTransactionClient());
+    runTransaction.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Database unavailable', {
+        code: 'P1001',
+        clientVersion: '7.10.1',
+      }),
+    );
+
+    const response = await fetch(`${await app.getUrl()}/api/equipment`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(validInput),
+    });
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      code: 'DATABASE_UNAVAILABLE',
+      message: 'База данных временно недоступна. Повторите попытку позже.',
+    });
+  });
 });
