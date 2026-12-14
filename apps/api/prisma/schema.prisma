@@ -1,0 +1,235 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum EquipmentStatus {
+  AVAILABLE       @map("доступна")
+  ISSUED          @map("выдана")
+  AWAITING_REPAIR @map("ожидает ремонта")
+  IN_REPAIR       @map("в ремонте")
+  WRITTEN_OFF     @map("списана")
+
+  @@map("equipment_status")
+}
+
+enum TechnicalState {
+  FUNCTIONAL   @map("исправна")
+  DAMAGED      @map("повреждена")
+  UNFUNCTIONAL @map("неисправна")
+
+  @@map("technical_state")
+}
+
+enum EmployeeWorkStatus {
+  WORKING   @map("работает")
+  DISMISSED @map("уволен")
+
+  @@map("employee_work_status")
+}
+
+enum LocationType {
+  ROOM                @map("кабинет")
+  WAREHOUSE           @map("склад")
+  EMPLOYEE            @map("сотрудник")
+  REPAIR_ORGANIZATION @map("ремонтная организация")
+
+  @@map("location_type")
+}
+
+enum OperationType {
+  REGISTRATION      @map("регистрация")
+  ISSUE             @map("выдача")
+  RETURN            @map("возврат")
+  TRANSFER          @map("перемещение")
+  REPAIR_SEND       @map("отправка в ремонт")
+  REPAIR_COMPLETION @map("завершение ремонта")
+  STATE_CHECK       @map("проверка технического состояния")
+  DATA_CHANGE       @map("изменение учётных данных")
+  WRITE_OFF         @map("списание")
+
+  @@map("operation_type")
+}
+
+enum SecurityEventType {
+  FAILED_AUTHENTICATION @map("неудачная авторизация")
+  UNAUTHORIZED_ACCESS   @map("попытка доступа без полномочий")
+
+  @@map("security_event_type")
+}
+
+model Equipment {
+  id                   String          @id @default(uuid()) @db.Uuid
+  inventoryNumber      String          @map("inventory_number") @db.VarChar(64)
+  name                 String          @db.VarChar(200)
+  type                 String          @db.VarChar(100)
+  status               EquipmentStatus
+  technicalState       TechnicalState  @map("technical_state")
+  roomId               String?         @map("room_id") @db.Uuid
+  warehouseId          String?         @map("warehouse_id") @db.Uuid
+  employeeId           String?         @map("employee_id") @db.Uuid
+  repairOrganizationId String?         @map("repair_organization_id") @db.Uuid
+  registeredAt         DateTime        @map("registered_at") @db.Timestamptz(6)
+  description          String?         @db.VarChar(2000)
+
+  room               Room?               @relation(fields: [roomId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  warehouse          Warehouse?          @relation(fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  employee           Employee?           @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  repairOrganization RepairOrganization? @relation(fields: [repairOrganizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  operations         Operation[]
+  writeoffDecision   WriteoffDecision?
+
+  @@map("equipment")
+}
+
+model Employee {
+  id         String             @id @default(uuid()) @db.Uuid
+  surname    String             @db.VarChar(100)
+  firstName  String             @map("first_name") @db.VarChar(100)
+  patronymic String?            @db.VarChar(100)
+  department String?            @db.VarChar(150)
+  workStatus EmployeeWorkStatus @map("work_status")
+
+  user      User?
+  equipment Equipment[]
+
+  @@map("employee")
+}
+
+model User {
+  id           String  @id @default(uuid()) @db.Uuid
+  username     String  @db.VarChar(100)
+  passwordHash String  @map("password_hash") @db.VarChar(255)
+  employeeId   String? @unique @map("employee_id") @db.Uuid
+  isBlocked    Boolean @default(true) @map("is_blocked")
+
+  employee                  Employee?          @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  roles                     UserRole[]
+  operations                Operation[]        @relation("OperationAuthor")
+  approvedWriteoffDecisions WriteoffDecision[] @relation("WriteoffApprover")
+  securityEvents            SecurityEvent[]
+
+  @@map("users")
+}
+
+model Role {
+  id   String @id @default(uuid()) @db.Uuid
+  name String @unique @db.VarChar(64)
+
+  users UserRole[]
+
+  @@map("role")
+}
+
+model UserRole {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  roleId String @map("role_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, roleId])
+  @@map("user_role")
+}
+
+model Room {
+  id       String  @id @default(uuid()) @db.Uuid
+  name     String  @db.VarChar(100)
+  isActive Boolean @default(true) @map("is_active")
+
+  equipment Equipment[]
+
+  @@map("room")
+}
+
+model Warehouse {
+  id       String  @id @default(uuid()) @db.Uuid
+  name     String  @db.VarChar(100)
+  isActive Boolean @default(true) @map("is_active")
+
+  equipment Equipment[]
+
+  @@map("warehouse")
+}
+
+model RepairOrganization {
+  id             String  @id @default(uuid()) @db.Uuid
+  name           String  @db.VarChar(200)
+  contactDetails String? @map("contact_details") @db.VarChar(255)
+  isActive       Boolean @default(true) @map("is_active")
+
+  equipment Equipment[]
+
+  @@map("repair_organization")
+}
+
+model Operation {
+  id                   String           @id @default(uuid()) @db.Uuid
+  equipmentId          String           @map("equipment_id") @db.Uuid
+  userId               String           @map("user_id") @db.Uuid
+  type                 OperationType
+  occurredAt           DateTime         @map("occurred_at") @db.Timestamptz(6)
+  fromLocationType     LocationType?    @map("from_location_type")
+  fromLocationId       String?          @map("from_location_id") @db.Uuid
+  fromLocationLabel    String?          @map("from_location_label") @db.VarChar(500)
+  toLocationType       LocationType?    @map("to_location_type")
+  toLocationId         String?          @map("to_location_id") @db.Uuid
+  toLocationLabel      String?          @map("to_location_label") @db.VarChar(500)
+  statusBefore         EquipmentStatus? @map("status_before")
+  statusAfter          EquipmentStatus? @map("status_after")
+  technicalStateBefore TechnicalState?  @map("technical_state_before")
+  technicalStateAfter  TechnicalState?  @map("technical_state_after")
+  nameBefore           String?          @map("name_before") @db.VarChar(200)
+  nameAfter            String?          @map("name_after") @db.VarChar(200)
+  typeBefore           String?          @map("type_before") @db.VarChar(100)
+  typeAfter            String?          @map("type_after") @db.VarChar(100)
+  descriptionBefore    String?          @map("description_before") @db.VarChar(2000)
+  descriptionAfter     String?          @map("description_after") @db.VarChar(2000)
+  reason               String?          @db.VarChar(500)
+  comment              String?          @db.VarChar(2000)
+  plannedReturnAt      DateTime?        @map("planned_return_at") @db.Timestamptz(6)
+  repairResult         String?          @map("repair_result") @db.VarChar(2000)
+  writeoffDecisionId   String?          @unique @map("writeoff_decision_id") @db.Uuid
+
+  equipment        Equipment         @relation(fields: [equipmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user             User              @relation("OperationAuthor", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  writeoffDecisionById WriteoffDecision? @relation("WriteoffDecisionById", fields: [writeoffDecisionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "operation_writeoff_decision_id_fkey")
+  writeoffDecision     WriteoffDecision? @relation("WriteoffDecisionByEquipment", fields: [writeoffDecisionId, equipmentId], references: [id, equipmentId], onDelete: Restrict, onUpdate: Restrict, map: "operation_writeoff_decision_equipment_fkey")
+
+  @@unique([writeoffDecisionId, equipmentId], map: "operation_writeoff_decision_id_equipment_id_key")
+  @@map("operation")
+}
+
+model WriteoffDecision {
+  id               String   @id @default(uuid()) @db.Uuid
+  equipmentId      String   @unique @map("equipment_id") @db.Uuid
+  reason           String   @db.VarChar(500)
+  decidedAt        DateTime @map("decided_at") @db.Timestamptz(6)
+  approvedByUserId String   @map("approved_by_user_id") @db.Uuid
+
+  equipment  Equipment  @relation(fields: [equipmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approvedBy User       @relation("WriteoffApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  operationById        Operation? @relation("WriteoffDecisionById")
+  operation            Operation? @relation("WriteoffDecisionByEquipment")
+
+  @@unique([id, equipmentId], map: "writeoff_decision_id_equipment_id_key")
+  @@map("writeoff_decision")
+}
+
+model SecurityEvent {
+  id          String            @id @default(uuid()) @db.Uuid
+  occurredAt  DateTime          @map("occurred_at") @db.Timestamptz(6)
+  type        SecurityEventType
+  username    String?           @db.VarChar(100)
+  userId      String?           @map("user_id") @db.Uuid
+  description String?           @db.VarChar(1000)
+  sourceIp    String?           @map("source_ip") @db.VarChar(45)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+
+  @@map("security_event")
+}

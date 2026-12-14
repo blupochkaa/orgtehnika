@@ -4,13 +4,13 @@
 
 ## Локальная разработка
 
-Перед запуском задайте собственный пароль и его URL-кодированное значение. Compose остановит запуск сервисов, если `POSTGRES_PASSWORD` или `POSTGRES_PASSWORD_URLENCODED` оставлены равными `CHANGE_ME_BEFORE_USE`.
-
-1. Скопируйте `.env.example` в `.env` и задайте пароль PostgreSQL. Если пароль содержит символы, зарезервированные в URL, укажите его URL-кодированное представление в `POSTGRES_PASSWORD_URLENCODED` и в `DATABASE_URL`.
-2. Запустите полный стек: `docker compose up --build`. Зависимости устанавливаются внутри образов во время сборки.
+1. Скопируйте `.env.example` в `.env` и задайте три разных пароля: bootstrap-пользователя PostgreSQL, `app_runtime` и `db_migrator`. Задайте также URL-кодированные варианты паролей для строк подключения. Не добавляйте `.env` в Git.
+2. Запустите полный стек: `docker compose up --build`. Compose идемпотентно подготавливает роли и отдельную shadow-базу, применяет миграции от имени `db_migrator`, затем запускает API с `app_runtime`. Существующий volume PostgreSQL сохраняется; база и volume не удаляются и не пересоздаются.
 3. Откройте веб-клиент по адресу `http://127.0.0.1:5173`.
 
-Для разработки без контейнеров сначала выполните `npm install`, запустите PostgreSQL командой `docker compose up postgres`, затем используйте `npm run dev:web` и `npm run dev:api` в отдельных терминалах. `DATABASE_URL` в `.env` должен указывать на `127.0.0.1`.
+Bootstrap-учётная запись `POSTGRES_USER` используется только для первоначальной настройки ролей и передачи владения существующими объектами. API получает только `DATABASE_URL` для `app_runtime`; Prisma CLI использует `MIGRATION_DATABASE_URL` для `db_migrator`. Роль миграций не является суперпользователем и не имеет `CREATEDB`; отдельная заранее созданная база `SHADOW_DATABASE_URL` используется только как Prisma shadow database. Prisma может очищать эту выделенную shadow-базу во время `migrate dev`, поэтому не направляйте эту переменную на базу с нужными данными.
+
+Для разработки без контейнеров сначала выполните `npm install`, затем запустите PostgreSQL командой `docker compose up postgres db-bootstrap`. Используйте `npm run dev:web` и `npm run dev:api` в отдельных терминалах. `DATABASE_URL` должен указывать на `127.0.0.1` с пользователем `app_runtime`. Для применения миграций запускайте `npm run db:migrate:deploy --workspace @orgtehnika/api`; для разработки миграций — `npm run db:migrate:dev --workspace @orgtehnika/api`. Prisma CLI выберет `MIGRATION_DATABASE_URL`, а `migrate dev` использует `SHADOW_DATABASE_URL`.
 
 ## Доступ из локальной сети для тестирования
 
@@ -32,10 +32,10 @@ PostgreSQL не публикуется в локальную сеть: дост�
 - `apps/web` — React, TypeScript и Vite.
 - `apps/api` — NestJS и TypeScript.
 - `packages/contracts` — общие типы обмена между клиентом и API.
-- `docs/specifications` — будущие согласованные спецификации функций; заранее они не создаются.
+- `docs/specifications` — согласованные спецификации функций.
 - `tests/e2e` — конфигурация Playwright и будущие сквозные тесты.
 
-Prisma подключён как зависимость, но схема базы данных и модели предметной области намеренно не создаются до согласования соответствующей спецификации.
+Схема PostgreSQL хранится в `apps/api/prisma/schema.prisma`, а миграции — в `apps/api/prisma/migrations`.
 
 В Docker-образах на Alpine устанавливается OpenSSL, необходимый Prisma для работы с системными криптографическими библиотеками.
 
