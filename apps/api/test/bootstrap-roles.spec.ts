@@ -127,7 +127,7 @@ describe('PostgreSQL role bootstrap', () => {
       expect(remainingMemberships.trim()).toBe('0');
     } finally {
       if (containerStarted) {
-        runDocker(['rm', '--force', containerName]);
+        runDocker(['rm', '--force', '--volumes', containerName]);
       }
     }
   }, 120_000);
