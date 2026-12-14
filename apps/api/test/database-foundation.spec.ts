@@ -632,4 +632,46 @@ describe('PostgreSQL database foundation', () => {
     }
   });
 
+  it('rejects accounting snapshots on registration operations', async () => {
+    const client = await getConnection().underlyingDriver().connect();
+    const userId = randomUUID();
+    const roomId = randomUUID();
+    const equipmentId = randomUUID();
+
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO users (id, username, password_hash)
+         VALUES ($1, $2, 'test-hash')`,
+        [userId, `user-${userId}`],
+      );
+      await client.query(
+        'INSERT INTO room (id, name) VALUES ($1, $2)',
+        [roomId, `Room-${roomId}`],
+      );
+      await client.query(
+        `INSERT INTO equipment (
+          id, inventory_number, name, type, status, technical_state,
+          room_id, registered_at
+        ) VALUES ($1, $2, 'Test', 'PC', 'доступна', 'исправна', $3, NOW())`,
+        [equipmentId, `INV-${equipmentId}`, roomId],
+      );
+
+      await expect(client.query(
+        `INSERT INTO operation (
+          id, equipment_id, user_id, type, occurred_at,
+          to_location_type, to_location_id, to_location_label,
+          status_after, technical_state_after, name_before, name_after
+        ) VALUES (
+          $1, $2, $3, 'регистрация', NOW(),
+          'кабинет', $4, 'Room',
+          'доступна', 'исправна', 'Old name', 'New name'
+        )`,
+        [randomUUID(), equipmentId, userId, roomId],
+      )).rejects.toThrow('operation_data_change_snapshot_check');
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
 });
