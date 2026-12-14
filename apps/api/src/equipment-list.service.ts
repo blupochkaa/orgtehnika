@@ -8,6 +8,7 @@ import {
   Prisma,
   type TechnicalState,
 } from '@prisma/client';
+import { getEquipmentCurrentLocation } from './equipment-location.js';
 import { PrismaService } from './prisma.service.js';
 
 const PAGE_SIZE_DEFAULT = 20;
@@ -129,7 +130,7 @@ export class EquipmentListService {
           type: row.type,
           status: row.status,
           technicalState: row.technicalState,
-          currentLocation: this.currentLocation(row),
+          currentLocation: getEquipmentCurrentLocation(row),
           registeredAt: row.registeredAt,
         })),
         page,
@@ -151,45 +152,6 @@ export class EquipmentListService {
 
       throw error;
     }
-  }
-
-  private currentLocation(
-    equipment: Prisma.EquipmentGetPayload<{
-      include: {
-        room: { select: { name: true } };
-        warehouse: { select: { name: true } };
-        employee: {
-          select: {
-            surname: true;
-            firstName: true;
-            patronymic: true;
-          };
-        };
-        repairOrganization: { select: { name: true } };
-      };
-    }>,
-  ): string | null {
-    if (equipment.room) {
-      return `Кабинет: ${equipment.room.name}`;
-    }
-    if (equipment.warehouse) {
-      return `Склад: ${equipment.warehouse.name}`;
-    }
-    if (equipment.employee) {
-      const employeeName = [
-        equipment.employee.surname,
-        equipment.employee.firstName,
-        equipment.employee.patronymic,
-      ]
-        .filter((part): part is string => part !== null)
-        .join(' ');
-      return `Сотрудник: ${employeeName}`;
-    }
-    if (equipment.repairOrganization) {
-      return `Ремонтная организация: ${equipment.repairOrganization.name}`;
-    }
-
-    return null;
   }
 }
 
