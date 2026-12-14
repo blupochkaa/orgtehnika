@@ -807,6 +807,84 @@ describe('PostgreSQL database foundation', () => {
     }
   });
 
+  it('enforces allowed status transitions for technical-state checks', async () => {
+    const client = await getConnection().underlyingDriver().connect();
+    const userId = randomUUID();
+    const roomId = randomUUID();
+    const equipmentId = randomUUID();
+    const insertCheckOperation = (
+      statusBefore: string | null,
+      statusAfter: string | null,
+      technicalStateBefore: string,
+      technicalStateAfter: string,
+    ) => client.query(
+      `INSERT INTO operation (
+        id, equipment_id, user_id, type, occurred_at,
+        status_before, status_after, technical_state_before, technical_state_after
+      ) VALUES ($1, $2, $3, 'проверка технического состояния', NOW(), $4, $5, $6, $7)`,
+      [
+        randomUUID(),
+        equipmentId,
+        userId,
+        statusBefore,
+        statusAfter,
+        technicalStateBefore,
+        technicalStateAfter,
+      ],
+    );
+
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO users (id, username, password_hash)
+         VALUES ($1, $2, 'test-hash')`,
+        [userId, `user-${userId}`],
+      );
+      await client.query(
+        'INSERT INTO room (id, name) VALUES ($1, $2)',
+        [roomId, `Room-${roomId}`],
+      );
+      await client.query(
+        `INSERT INTO equipment (
+          id, inventory_number, name, type, status, technical_state,
+          room_id, registered_at
+        ) VALUES ($1, $2, 'Test', 'PC', 'доступна', 'исправна', $3, NOW())`,
+        [equipmentId, `INV-${equipmentId}`, roomId],
+      );
+
+      for (const [statusBefore, statusAfter, stateBefore, stateAfter] of [
+        [null, null, 'исправна', 'повреждена'],
+        ['доступна', 'ожидает ремонта', 'повреждена', 'неисправна'],
+        ['ожидает ремонта', 'доступна', 'неисправна', 'исправна'],
+      ] as const) {
+        await expect(insertCheckOperation(
+          statusBefore,
+          statusAfter,
+          stateBefore,
+          stateAfter,
+        )).resolves.toBeDefined();
+      }
+
+      for (const [statusBefore, statusAfter, stateBefore, stateAfter] of [
+        ['выдана', 'списана', 'исправна', 'неисправна'],
+        ['доступна', null, 'исправна', 'неисправна'],
+        ['доступна', 'доступна', 'исправна', 'неисправна'],
+      ] as const) {
+        await client.query('SAVEPOINT invalid_inspection_transition');
+        await expect(insertCheckOperation(
+          statusBefore,
+          statusAfter,
+          stateBefore,
+          stateAfter,
+        )).rejects.toThrow('operation_technical_state_status_transition_check');
+        await client.query('ROLLBACK TO SAVEPOINT invalid_inspection_transition');
+      }
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   it('rejects accounting snapshots on registration operations', async () => {
     const client = await getConnection().underlyingDriver().connect();
     const userId = randomUUID();
