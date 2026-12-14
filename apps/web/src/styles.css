@@ -1,7 +1,7 @@
 :root {
-  font-family: system-ui, sans-serif;
-  color: #1f2937;
-  background: #f9fafb;
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  color: #172033;
+  background: #f3f6fa;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
@@ -12,8 +12,181 @@ body {
   margin: 0;
 }
 
-main {
-  max-width: 64rem;
+#root {
+  min-height: 100vh;
+}
+
+.page-shell {
+  max-width: 78rem;
   margin: 0 auto;
-  padding: 2rem;
+  padding: 3rem 2rem;
+}
+
+.page-header {
+  margin-bottom: 1.75rem;
+}
+
+.page-eyebrow {
+  margin: 0 0 0.5rem;
+  color: #536780;
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0;
+  color: #142846;
+  font-size: clamp(1.8rem, 4vw, 2.5rem);
+  line-height: 1.2;
+}
+
+.equipment-panel {
+  overflow: hidden;
+  border: 1px solid #dfe6ef;
+  border-radius: 0.75rem;
+  background: #fff;
+  box-shadow: 0 0.5rem 1.5rem rgb(28 48 78 / 6%);
+}
+
+.search-form {
+  display: grid;
+  gap: 0.625rem;
+  padding: 1.25rem 1.5rem;
+  border-bottom: 1px solid #e8edf3;
+}
+
+.search-form label {
+  color: #33445b;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.search-controls {
+  display: flex;
+  gap: 0.75rem;
+  max-width: 42rem;
+}
+
+.search-controls input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.45rem;
+  color: inherit;
+  font: inherit;
+}
+
+.search-controls input:focus {
+  border-color: #2563a6;
+  outline: 3px solid rgb(37 99 166 / 16%);
+}
+
+.search-controls button {
+  padding: 0.7rem 1.25rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: #1e5b92;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+.search-controls button:hover {
+  background: #174875;
+}
+
+.search-controls button:focus-visible {
+  outline: 3px solid #86baf0;
+  outline-offset: 2px;
+}
+
+.feedback-message {
+  margin: 0;
+  padding: 1.5rem;
+  color: #43536a;
+}
+
+.error-message {
+  color: #9c2c2c;
+}
+
+.empty-message {
+  color: #536780;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.equipment-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.equipment-table th,
+.equipment-table td {
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid #e8edf3;
+  vertical-align: top;
+}
+
+.equipment-table th {
+  background: #f7f9fc;
+  color: #43536a;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+}
+
+.equipment-table td {
+  color: #27364b;
+  font-size: 0.925rem;
+}
+
+.equipment-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.inventory-number {
+  color: #174875 !important;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 640px) {
+  .page-shell {
+    padding: 2rem 1rem;
+  }
+
+  .search-form {
+    padding: 1rem;
+  }
+
+  .search-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .search-controls button {
+    min-height: 2.75rem;
+  }
+
+  .equipment-table {
+    min-width: 48rem;
+  }
 }
