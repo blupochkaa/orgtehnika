@@ -12,9 +12,37 @@ services:
           echo "Set the URL-encoded POSTGRES_PASSWORD_URLENCODED in .env before startup." >&2
           exit 1
         fi
+        if [ "$$APP_RUNTIME_PASSWORD" = "CHANGE_ME_BEFORE_USE" ] || \
+           [ "$$DB_MIGRATOR_PASSWORD" = "CHANGE_ME_BEFORE_USE" ] || \
+           [ "$$APP_RUNTIME_PASSWORD_URLENCODED" = "CHANGE_ME_BEFORE_USE" ] || \
+           [ "$$DB_MIGRATOR_PASSWORD_URLENCODED" = "CHANGE_ME_BEFORE_USE" ]; then
+          echo "Set app_runtime and db_migrator passwords and URL-encoded values in .env." >&2
+          exit 1
+        fi
+        if [ "$$POSTGRES_PASSWORD" = "$$APP_RUNTIME_PASSWORD" ] || \
+           [ "$$POSTGRES_PASSWORD" = "$$DB_MIGRATOR_PASSWORD" ] || \
+           [ "$$APP_RUNTIME_PASSWORD" = "$$DB_MIGRATOR_PASSWORD" ]; then
+          echo "Bootstrap, runtime, and migration passwords must be different." >&2
+          exit 1
+        fi
+        if [ "$$POSTGRES_USER" = "app_runtime" ] || [ "$$POSTGRES_USER" = "db_migrator" ]; then
+          echo "POSTGRES_USER must be reserved for bootstrap administration." >&2
+          exit 1
+        fi
+        if [ "$$POSTGRES_DB" = "$$SHADOW_DATABASE_NAME" ]; then
+          echo "SHADOW_DATABASE_NAME must be different from POSTGRES_DB." >&2
+          exit 1
+        fi
     environment:
+      POSTGRES_DB: ${POSTGRES_DB:-orgtehnika}
+      POSTGRES_USER: ${POSTGRES_USER:-orgtehnika}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
       POSTGRES_PASSWORD_URLENCODED: ${POSTGRES_PASSWORD_URLENCODED:?Set URL-encoded POSTGRES_PASSWORD_URLENCODED in .env}
+      APP_RUNTIME_PASSWORD: ${APP_RUNTIME_PASSWORD:?Set APP_RUNTIME_PASSWORD in .env}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?Set DB_MIGRATOR_PASSWORD in .env}
+      APP_RUNTIME_PASSWORD_URLENCODED: ${APP_RUNTIME_PASSWORD_URLENCODED:?Set URL-encoded APP_RUNTIME_PASSWORD_URLENCODED in .env}
+      DB_MIGRATOR_PASSWORD_URLENCODED: ${DB_MIGRATOR_PASSWORD_URLENCODED:?Set URL-encoded DB_MIGRATOR_PASSWORD_URLENCODED in .env}
+      SHADOW_DATABASE_NAME: ${SHADOW_DATABASE_NAME:-orgtehnika_shadow}
     restart: "no"
 
   postgres:
@@ -28,13 +56,44 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 10
     depends_on:
       env-check:
         condition: service_completed_successfully
+
+  db-bootstrap:
+    image: postgres:17-alpine
+    entrypoint: ["/bin/sh", "/bootstrap/ensure-database-roles.sh"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-orgtehnika}
+      POSTGRES_USER: ${POSTGRES_USER:-orgtehnika}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      APP_RUNTIME_PASSWORD: ${APP_RUNTIME_PASSWORD:?Set APP_RUNTIME_PASSWORD in .env}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?Set DB_MIGRATOR_PASSWORD in .env}
+      SHADOW_DATABASE_NAME: ${SHADOW_DATABASE_NAME:-orgtehnika_shadow}
+    volumes:
+      - ./infra/postgres:/bootstrap:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  db-migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ["npm", "run", "db:migrate:deploy", "--workspace", "@orgtehnika/api"]
+    environment:
+      MIGRATION_DATABASE_URL: "postgresql://db_migrator:${DB_MIGRATOR_PASSWORD_URLENCODED:?Set URL-encoded DB_MIGRATOR_PASSWORD_URLENCODED in .env}@postgres:5432/${POSTGRES_DB:-orgtehnika}?schema=public"
+      SHADOW_DATABASE_URL: "postgresql://db_migrator:${DB_MIGRATOR_PASSWORD_URLENCODED:?Set URL-encoded DB_MIGRATOR_PASSWORD_URLENCODED in .env}@postgres:5432/${SHADOW_DATABASE_NAME:-orgtehnika_shadow}?schema=public"
+    depends_on:
+      db-bootstrap:
+        condition: service_completed_successfully
+    restart: "no"
 
   api:
     build:
@@ -44,7 +103,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 3000
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-orgtehnika}:${POSTGRES_PASSWORD_URLENCODED:?Set URL-encoded POSTGRES_PASSWORD_URLENCODED in .env}@postgres:5432/${POSTGRES_DB:-orgtehnika}?schema=public"
+      DATABASE_URL: "postgresql://app_runtime:${APP_RUNTIME_PASSWORD_URLENCODED:?Set URL-encoded APP_RUNTIME_PASSWORD_URLENCODED in .env}@postgres:5432/${POSTGRES_DB:-orgtehnika}?schema=public"
     ports:
       - "127.0.0.1:${API_PORT:-3000}:3000"
     volumes:
@@ -53,8 +112,8 @@ services:
     depends_on:
       env-check:
         condition: service_completed_successfully
-      postgres:
-        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
 
   web:
     build:

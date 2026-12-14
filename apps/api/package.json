@@ -8,7 +8,16 @@
     "start:dev": "nest start --watch",
     "build": "nest build",
     "test": "vitest run --config vitest.config.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "db:generate": "prisma generate",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:status": "prisma migrate status",
+    "prestart": "npm run db:generate",
+    "prestart:dev": "npm run db:generate",
+    "prebuild": "npm run db:generate",
+    "pretest": "npm run db:generate",
+    "pretypecheck": "npm run db:generate"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",
