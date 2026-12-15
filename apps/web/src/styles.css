@@ -50,6 +50,41 @@ h1 {
   box-shadow: 0 0.5rem 1.5rem rgb(28 48 78 / 6%);
 }
 
+.inventory-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1e5b92;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.equipment-details {
+  padding: 1.5rem;
+}
+
+.equipment-details > button {
+  padding: 0.7rem 1.1rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: #1e5b92;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+
+.equipment-details dt {
+  margin-top: 0.5rem;
+  font-weight: 600;
+}
+
+.equipment-details dd {
+  margin-left: 0;
+  overflow-wrap: anywhere;
+}
+
 .session-bar {
   display: flex;
   align-items: center;
@@ -97,6 +132,82 @@ h1 {
 .session-bar button:disabled {
   cursor: wait;
   opacity: 0.6;
+}
+
+.catalog-actions {
+  padding: 1.25rem 1.5rem 0;
+}
+
+.catalog-actions button,
+.registration-dialog button {
+  padding: 0.7rem 1.1rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: #1e5b92;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+
+.registration-dialog button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.dialog-overlay {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: flex;
+  overflow-y: auto;
+  padding: 1rem;
+  background: rgb(20 40 70 / 55%);
+}
+
+.registration-dialog {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 34rem;
+  margin: auto;
+  padding: 1.5rem;
+  border-radius: 0.75rem;
+  background: #fff;
+  box-shadow: 0 0.5rem 1.5rem rgb(28 48 78 / 20%);
+}
+
+.registration-dialog h2 {
+  margin-top: 0;
+}
+
+.registration-form,
+.location-create {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.registration-form input,
+.registration-form select,
+.registration-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.65rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.45rem;
+  font: inherit;
+}
+
+.location-create {
+  margin-top: 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e8edf3;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
 }
 
 .search-form {

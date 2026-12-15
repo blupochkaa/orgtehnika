@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { EquipmentRegistration } from './EquipmentRegistration';
 
 interface EquipmentListItem {
+  id: string;
   inventoryNumber: string;
   name: string;
   type: string;
@@ -11,6 +13,19 @@ interface EquipmentListItem {
 
 interface EquipmentListResponse {
   items: EquipmentListItem[];
+}
+
+interface EquipmentOperation extends Record<string, unknown> {
+  id: string;
+  type: string;
+  occurredAt: string;
+}
+
+interface EquipmentDetails extends EquipmentListItem {
+  registeredAt: string;
+  operations: EquipmentOperation[];
+  description?: string | null;
+  writeoffDecision?: { id: string; reason: string; decidedAt: string; approvedByUserId: string } | null;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -26,6 +41,43 @@ const TECHNICAL_STATE_LABELS: Record<string, string> = {
   DAMAGED: 'Повреждена',
   UNFUNCTIONAL: 'Неисправна',
 };
+
+const OPERATION_LABELS: Record<string, string> = {
+  REGISTRATION: 'Регистрация',
+  ISSUE: 'Выдача',
+  RETURN: 'Возврат',
+  TRANSFER: 'Перемещение',
+  REPAIR_SEND: 'Отправка в ремонт',
+  REPAIR_COMPLETION: 'Завершение ремонта',
+  STATE_CHECK: 'Проверка технического состояния',
+  DATA_CHANGE: 'Изменение учётных данных',
+  WRITE_OFF: 'Списание',
+};
+
+const OPERATION_FIELDS = [
+  ['actorUserId', 'Автор (ID)'],
+  ['fromLocationType', 'Тип прежнего местонахождения'],
+  ['fromLocationId', 'ID прежнего местонахождения'],
+  ['fromLocationLabel', 'Откуда'],
+  ['toLocationType', 'Тип нового местонахождения'],
+  ['toLocationId', 'ID нового местонахождения'],
+  ['toLocationLabel', 'Куда'],
+  ['statusBefore', 'Статус до'],
+  ['statusAfter', 'Статус после'],
+  ['technicalStateBefore', 'Техническое состояние до'],
+  ['technicalStateAfter', 'Техническое состояние после'],
+  ['nameBefore', 'Наименование до'],
+  ['nameAfter', 'Наименование после'],
+  ['typeBefore', 'Тип до'],
+  ['typeAfter', 'Тип после'],
+  ['descriptionBefore', 'Описание до'],
+  ['descriptionAfter', 'Описание после'],
+  ['reason', 'Причина'],
+  ['comment', 'Комментарий'],
+  ['plannedReturnAt', 'Плановая дата возврата'],
+  ['repairResult', 'Результат ремонта'],
+  ['writeoffDecisionId', 'Решение о списании (ID)'],
+] as const;
 
 const API_ERROR_MESSAGE =
   'Не удалось загрузить список оборудования. Проверьте соединение и повторите попытку.';
@@ -71,15 +123,18 @@ async function getCsrf(): Promise<string> {
   return body.csrfToken;
 }
 
-async function getSession(): Promise<Session> {
-  const body = await authResponse(await fetch('/api/auth/session', { credentials: 'same-origin' }));
+async function getSession(): Promise<{ session: Session; csrf: string }> {
+  const response = await fetch('/api/auth/session', { credentials: 'same-origin' });
+  const body = await authResponse(response);
+  const csrf = response.headers.get('X-CSRF-Token');
   if (
     !isRecord(body) || typeof body.id !== 'string' || typeof body.username !== 'string'
     || !Array.isArray(body.roles) || !body.roles.every((role: unknown) => typeof role === 'string')
+    || !csrf
   ) {
     throw new ApiResponseError(CONNECTION_ERROR);
   }
-  return { id: body.id, username: body.username, roles: body.roles };
+  return { session: { id: body.id, username: body.username, roles: body.roles }, csrf };
 }
 
 function messageFor(error: unknown): string {
@@ -98,8 +153,7 @@ export function App() {
     let active = true;
     async function restore(): Promise<void> {
       try {
-        const session = await getSession();
-        const csrf = await getCsrf();
+        const { session, csrf } = await getSession();
         if (active) setAuth({ kind: 'authenticated', session, csrf });
       } catch (error) {
         if (!active) return;
@@ -137,6 +191,34 @@ export function App() {
     }));
   }, []);
 
+  const refreshRegistrationSession = useCallback(async (): Promise<boolean> => {
+    try {
+      const { session, csrf } = await getSession();
+      setAuth((previous) => {
+        if (previous.kind !== 'authenticated') return previous;
+        if (
+          previous.session.id !== session.id
+          || previous.session.roles.length !== session.roles.length
+          || previous.session.roles.some((role) => !session.roles.includes(role))
+        ) {
+          return { kind: 'error', message: 'Сессия или права доступа изменились. Повторите проверку.' };
+        }
+        return { kind: 'authenticated', session, csrf };
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof ApiResponseError && error.status === 401) {
+        expireSession();
+        return false;
+      }
+      if (error instanceof ApiResponseError && error.status === 403) {
+        denyAccess();
+        return false;
+      }
+      throw error;
+    }
+  }, [expireSession, denyAccess]);
+
   async function login(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (auth.kind !== 'anonymous' || busy) return;
@@ -152,8 +234,7 @@ export function App() {
       }));
       loggedIn = true;
       setPassword('');
-      const csrf = await getCsrf();
-      const session = await getSession();
+      const { session, csrf } = await getSession();
       setAuth({ kind: 'authenticated', csrf, session });
     } catch (error) {
       if (loggedIn) {
@@ -197,8 +278,7 @@ export function App() {
       } else if (error instanceof ApiResponseError && error.code === 'CSRF_REJECTED') {
         setAuth({ kind: 'checking' });
         try {
-          const session = await getSession();
-          const csrf = await getCsrf();
+          const { session, csrf } = await getSession();
           setAuth({ kind: 'authenticated', session, csrf });
           setActionError(error.message);
         } catch (sessionError) {
@@ -231,7 +311,13 @@ export function App() {
           <button type="button" onClick={() => void logout()} disabled={busy}>Выйти</button>
           {actionError && <p role="alert" className="error-message">{actionError}</p>}
         </div>
-        <EquipmentList onSessionExpired={expireSession} onAccessDenied={denyAccess} />
+        <EquipmentList
+          onSessionExpired={expireSession}
+          onAccessDenied={denyAccess}
+          csrf={auth.csrf}
+          roles={auth.session.roles}
+          onRefreshSession={refreshRegistrationSession}
+        />
       </>
     );
   }
@@ -278,9 +364,15 @@ export function App() {
 export function EquipmentList({
   onSessionExpired,
   onAccessDenied,
+  csrf,
+  roles = [],
+  onRefreshSession,
 }: {
   onSessionExpired: () => void;
   onAccessDenied: () => void;
+  csrf?: string;
+  roles?: string[];
+  onRefreshSession?: () => Promise<boolean>;
 }) {
   const [items, setItems] = useState<EquipmentListItem[]>([]);
   const [searchValue, setSearchValue] = useState('');
@@ -288,6 +380,9 @@ export function EquipmentList({
   const [requestNumber, setRequestNumber] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [registering, setRegistering] = useState(false);
+  const [registered, setRegistered] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -355,6 +450,17 @@ export function EquipmentList({
     setRequestNumber((number) => number + 1);
   }
 
+  if (selectedId) {
+    return (
+      <EquipmentDetailsView
+        id={selectedId}
+        onBack={() => setSelectedId(null)}
+        onSessionExpired={onSessionExpired}
+        onAccessDenied={onAccessDenied}
+      />
+    );
+  }
+
   return (
     <main className="page-shell">
       <header className="page-header">
@@ -363,6 +469,12 @@ export function EquipmentList({
       </header>
 
       <section className="equipment-panel" aria-label="Список оргтехники">
+        {csrf && onRefreshSession && roles.some((role) => role === 'Администратор' || role === 'Ответственный за оргтехнику') && (
+          <div className="catalog-actions">
+            <button type="button" onClick={() => { setRegistered(false); setRegistering(true); }}>Добавить оборудование</button>
+          </div>
+        )}
+        {registered && <p className="feedback-message" role="status">Оборудование зарегистрировано.</p>}
         <form className="search-form" onSubmit={submitSearch}>
           <label htmlFor="equipment-search">
             Поиск по инвентарному номеру или названию
@@ -416,8 +528,12 @@ export function EquipmentList({
               </thead>
               <tbody>
                 {items.map((item) => (
-                  <tr key={item.inventoryNumber}>
-                    <td className="inventory-number">{item.inventoryNumber}</td>
+                  <tr key={item.id}>
+                    <td className="inventory-number">
+                      <button type="button" className="inventory-link" onClick={() => setSelectedId(item.id)}>
+                        {item.inventoryNumber}
+                      </button>
+                    </td>
                     <td>{item.name}</td>
                     <td>{item.type}</td>
                     <td>{STATUS_LABELS[item.status] ?? item.status}</td>
@@ -433,8 +549,141 @@ export function EquipmentList({
           </div>
         )}
       </section>
+      {registering && csrf && onRefreshSession && (
+        <EquipmentRegistration
+          csrf={csrf}
+          onRefreshSession={onRefreshSession}
+          onClose={() => setRegistering(false)}
+          onRegistered={() => {
+            setRegistering(false);
+            setRegistered(true);
+            setLoading(true);
+            setError(null);
+            setRequestNumber((number) => number + 1);
+          }}
+          onSessionExpired={onSessionExpired}
+          onAccessDenied={onAccessDenied}
+        />
+      )}
     </main>
   );
+}
+
+function EquipmentDetailsView({
+  id, onBack, onSessionExpired, onAccessDenied,
+}: {
+  id: string;
+  onBack: () => void;
+  onSessionExpired: () => void;
+  onAccessDenied: () => void;
+}) {
+  const [details, setDetails] = useState<EquipmentDetails | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    async function load(): Promise<void> {
+      try {
+        const response = await fetch(`/api/equipment/${encodeURIComponent(id)}`, { credentials: 'same-origin' });
+        if (response.status === 401 || response.status === 403) {
+          if (active) {
+            if (response.status === 401) onSessionExpired();
+            else onAccessDenied();
+          }
+          return;
+        }
+        const body: unknown = await response.json();
+        if (!response.ok) throw new ApiResponseError(getApiErrorMessage(body) ?? 'Не удалось загрузить карточку оборудования.');
+        if (!isEquipmentDetails(body) || body.id !== id) throw new ApiResponseError('Не удалось загрузить карточку оборудования.');
+        if (active) setDetails(body);
+      } catch (reason) {
+        if (active) setError(reason instanceof ApiResponseError ? reason.message : 'Не удалось загрузить карточку. Проверьте соединение и повторите попытку.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => { active = false; };
+  }, [id, onSessionExpired, onAccessDenied]);
+
+  return (
+    <main className="page-shell">
+      <header className="page-header"><h1>Карточка оргтехники</h1></header>
+      <section className="equipment-panel equipment-details">
+        <button type="button" onClick={onBack}>Вернуться к списку</button>
+        {loading && <p role="status">Загрузка карточки…</p>}
+        {error && <p role="alert" className="error-message">{error}</p>}
+        {details && (
+          <>
+            <h2>{details.inventoryNumber} — {details.name}</h2>
+            <dl>
+              <dt>Тип</dt><dd>{details.type}</dd>
+              <dt>Статус</dt><dd>{STATUS_LABELS[details.status] ?? details.status}</dd>
+              <dt>Техническое состояние</dt><dd>{TECHNICAL_STATE_LABELS[details.technicalState] ?? details.technicalState}</dd>
+              <dt>Местонахождение</dt><dd>{details.currentLocation ?? '—'}</dd>
+              <dt>Дата регистрации</dt><dd>{new Date(details.registeredAt).toLocaleString('ru-RU')}</dd>
+              {'description' in details && <><dt>Описание</dt><dd>{details.description ?? '—'}</dd></>}
+            </dl>
+            {details.writeoffDecision && (
+              <>
+                <h3>Решение о списании</h3>
+                <dl>
+                  <dt>ID</dt><dd>{details.writeoffDecision.id}</dd>
+                  <dt>Причина</dt><dd>{details.writeoffDecision.reason}</dd>
+                  <dt>Дата</dt><dd>{new Date(details.writeoffDecision.decidedAt).toLocaleString('ru-RU')}</dd>
+                  <dt>Утвердил (ID)</dt><dd>{details.writeoffDecision.approvedByUserId}</dd>
+                </dl>
+              </>
+            )}
+            <h3>История операций</h3>
+            {details.operations.length === 0 ? <p>История операций пуста.</p> : (
+              <ol>
+                {details.operations.map((operation) => (
+                  <li key={operation.id}>
+                    <strong>{OPERATION_LABELS[operation.type] ?? operation.type}</strong>
+                    {' — '}{new Date(operation.occurredAt).toLocaleString('ru-RU')}
+                    <dl>
+                      {OPERATION_FIELDS.map(([key, label]) => {
+                        const value = operation[key];
+                        if (typeof value !== 'string' || value === '') return null;
+                        const display = key === 'statusBefore' || key === 'statusAfter'
+                          ? STATUS_LABELS[value] ?? value
+                          : key === 'technicalStateBefore' || key === 'technicalStateAfter'
+                            ? TECHNICAL_STATE_LABELS[value] ?? value
+                            : value;
+                        return <div key={key}><dt>{label}</dt><dd>{display}</dd></div>;
+                      })}
+                    </dl>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </>
+        )}
+      </section>
+    </main>
+  );
+}
+
+function isEquipmentDetails(value: unknown): value is EquipmentDetails {
+  if (!isEquipmentListItem(value) || !isRecord(value) || !isDateString(value.registeredAt)
+      || !Array.isArray(value.operations)) return false;
+  if (value.description !== undefined && value.description !== null && typeof value.description !== 'string') return false;
+  if (value.writeoffDecision !== undefined && value.writeoffDecision !== null) {
+    const decision = value.writeoffDecision;
+    if (!isRecord(decision) || typeof decision.id !== 'string' || typeof decision.reason !== 'string'
+        || !isDateString(decision.decidedAt) || typeof decision.approvedByUserId !== 'string') return false;
+  }
+  return value.operations.every((operation: unknown) =>
+    isRecord(operation) && typeof operation.id === 'string' && typeof operation.type === 'string'
+    && isDateString(operation.occurredAt)
+    && OPERATION_FIELDS.every(([key]) => operation[key] === undefined || operation[key] === null || typeof operation[key] === 'string'),
+  );
+}
+
+function isDateString(value: unknown): value is string {
+  return typeof value === 'string' && !Number.isNaN(Date.parse(value));
 }
 
 function isEquipmentListResponse(
@@ -450,6 +699,7 @@ function isEquipmentListResponse(
 function isEquipmentListItem(value: unknown): value is EquipmentListItem {
   return (
     isRecord(value) &&
+    typeof value.id === 'string' &&
     typeof value.inventoryNumber === 'string' &&
     typeof value.name === 'string' &&
     typeof value.type === 'string' &&

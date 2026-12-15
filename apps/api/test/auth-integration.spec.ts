@@ -123,6 +123,112 @@ describe('authentication and equipment HTTP integration', () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 
+  it('returns a CSRF token bound to the verified session and rejects another session token', async () => {
+    const anonymous = await token();
+    const loginResponse = await fetch(`${url}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        cookie: anonymous.cookie, origin, 'x-csrf-token': anonymous.token,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ username: 'Admin', password }),
+    });
+    expect(loginResponse.status).toBe(200);
+    const firstCookie = getCookie(loginResponse);
+    const verified = await fetch(`${url}/api/auth/session`, { headers: { cookie: firstCookie } });
+    const firstToken = verified.headers.get('x-csrf-token');
+    expect(verified.status).toBe(200);
+    expect(await verified.json()).toEqual({ id: userId, username: 'Admin', roles: ['Администратор'] });
+    expect(firstToken).not.toBeNull();
+    if (!firstToken) throw new Error('Verified session did not return a CSRF token');
+    expect(firstToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(verified.headers.get('cache-control')).toContain('no-store');
+    expect((await token(firstCookie)).token).toBe(firstToken);
+
+    const second = await login();
+    expect(second.token).not.toBe(firstToken);
+    const create = vi.fn();
+    Object.defineProperty(app.get(PrismaService), 'room', { configurable: true, value: { create } });
+    const mismatched = await fetch(`${url}/api/equipment-registration-locations/rooms`, {
+      method: 'POST',
+      headers: {
+        cookie: second.cookie, origin, 'x-csrf-token': firstToken,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ name: '101' }),
+    });
+    expect(mismatched.status).toBe(403);
+    expect(await mismatched.json()).toMatchObject({ code: 'CSRF_REJECTED' });
+    expect(create).not.toHaveBeenCalled();
+    const unauthenticated = await fetch(`${url}/api/auth/session`);
+    expect(unauthenticated.status).toBe(401);
+    expect(unauthenticated.headers.get('x-csrf-token')).toBeNull();
+  });
+
+  it('lists active locations and creates them only for authorized roles', async () => {
+    const roomId = randomUUID();
+    const warehouseId = randomUUID();
+    const roomFindMany = vi.fn().mockResolvedValue([{ id: roomId, name: '101' }]);
+    const warehouseFindMany = vi.fn().mockResolvedValue([]);
+    const roomCreate = vi.fn().mockResolvedValue({ id: roomId, name: '102' });
+    const warehouseCreate = vi.fn().mockResolvedValue({ id: warehouseId, name: 'Основной' });
+    const prisma = app.get(PrismaService);
+    Object.defineProperty(prisma, 'room', { configurable: true, value: { findMany: roomFindMany, create: roomCreate } });
+    Object.defineProperty(prisma, 'warehouse', { configurable: true, value: { findMany: warehouseFindMany, create: warehouseCreate } });
+    expect((await fetch(`${url}/api/equipment-registration-locations`)).status).toBe(401);
+    const authenticated = await login();
+    const headers = { cookie: authenticated.cookie, origin, 'x-csrf-token': authenticated.token, 'content-type': 'application/json' };
+    const base = `${url}/api/equipment-registration-locations`;
+
+    const list = await fetch(base, { headers });
+    expect(list.status).toBe(200);
+    expect(await list.json()).toEqual({ rooms: [{ id: roomId, name: '101' }], warehouses: [] });
+    expect(roomFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { isActive: true } }));
+    expect(warehouseFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { isActive: true } }));
+    const room = await fetch(`${base}/rooms`, { method: 'POST', headers, body: JSON.stringify({ name: '  102  ' }) });
+    expect(room.status).toBe(201);
+    expect(await room.json()).toEqual({ id: roomId, name: '102' });
+    expect(roomCreate).toHaveBeenCalledWith(expect.objectContaining({ data: { name: '102' } }));
+    user.roles = [{ role: { name: 'Ответственный за оргтехнику' } }];
+    const warehouse = await fetch(`${base}/warehouses`, { method: 'POST', headers, body: JSON.stringify({ name: 'Основной' }) });
+    expect(warehouse.status).toBe(201);
+    user.roles = [{ role: { name: 'Бухгалтер' } }];
+    expect((await fetch(base, { headers })).status).toBe(200);
+    expect((await fetch(`${base}/rooms`, { method: 'POST', headers, body: JSON.stringify({ name: '103' }) })).status).toBe(403);
+    user.roles = [{ role: { name: 'Сотрудник' } }];
+    expect((await fetch(base, { headers })).status).toBe(403);
+    expect((await fetch(`${base}/warehouses`, { method: 'POST', headers, body: JSON.stringify({ name: 'Другой' }) })).status).toBe(403);
+    user.roles.push({ role: { name: 'Администратор' } });
+    user.employeeId = null;
+    user.employee = null;
+    expect((await fetch(base, { headers })).status).toBe(403);
+    expect(roomCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('validates location names, maps duplicates and database failures, and checks CSRF', async () => {
+    const roomCreate = vi.fn();
+    Object.defineProperty(app.get(PrismaService), 'room', {
+      configurable: true, value: { create: roomCreate },
+    });
+    const authenticated = await login();
+    const base = `${url}/api/equipment-registration-locations/rooms`;
+    const headers = { cookie: authenticated.cookie, origin, 'x-csrf-token': authenticated.token, 'content-type': 'application/json' };
+    const post = (body: unknown) => fetch(base, { method: 'POST', headers, body: JSON.stringify(body) });
+    expect((await post({ name: '   ' })).status).toBe(400);
+    expect((await post({ name: 'а'.repeat(101) })).status).toBe(400);
+    expect((await post({ name: '101', isActive: false })).status).toBe(400);
+    expect((await fetch(base, { method: 'POST', headers: { cookie: authenticated.cookie, origin }, body: '{}' })).status).toBe(403);
+    expect((await fetch(base, {
+      method: 'POST', headers: { ...headers, origin: 'https://other.example' }, body: JSON.stringify({ name: '101' }),
+    })).status).toBe(403);
+    roomCreate.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('duplicate', { code: 'P2002', clientVersion: '7.10.1' }));
+    expect((await post({ name: '101' })).status).toBe(409);
+    roomCreate.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('unavailable', { code: 'P1001', clientVersion: '7.10.1' }));
+    const unavailable = await post({ name: '101' });
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toMatchObject({ code: 'DATABASE_UNAVAILABLE' });
+  });
+
   it('sets request.user from the verified session on a protected request', async () => {
     const authenticated = await login();
     const guard = vi.spyOn(app.get(AuthGuard), 'canActivate');

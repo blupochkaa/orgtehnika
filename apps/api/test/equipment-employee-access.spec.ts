@@ -60,6 +60,20 @@ describe('employee equipment visibility', () => {
     expect(count.mock.calls[0][0].where).toEqual(findMany.mock.calls[0][0].where);
   });
 
+  it('includes the UUID of equipment visible to the employee', async () => {
+    findMany.mockResolvedValue([{
+      id: equipmentId, inventoryNumber: 'PC-1', name: 'ПК', type: 'ПК',
+      status: EquipmentStatus.ISSUED, technicalState: TechnicalState.FUNCTIONAL,
+      registeredAt: new Date('2026-01-01T00:00:00Z'),
+      room: null, warehouse: null, repairOrganization: null,
+      employee: { surname: 'Иванов', firstName: 'Иван', patronymic: null },
+    }]);
+    count.mockResolvedValue(1);
+    const result = await new EquipmentListService(prisma).listForEmployee({}, employeeId);
+    expect(result.items).toMatchObject([{ id: equipmentId, inventoryNumber: 'PC-1' }]);
+    expect(findMany.mock.calls[0][0].where).toMatchObject({ employeeId, status: EquipmentStatus.ISSUED });
+  });
+
   it('returns only allowed fields and own issue/return operations', async () => {
     const date = new Date('2026-01-01T00:00:00Z');
     findFirst.mockResolvedValue({

@@ -298,6 +298,17 @@ describe('equipment list API', () => {
     return fetch(`${await app!.getUrl()}/api/equipment${query}`, { headers: sessionHeaders });
   }
 
+  it('returns the equipment UUID needed to open its details', async () => {
+    app = await createApp();
+    mockEquipmentReads(app.get(PrismaService), [createEquipment()]);
+
+    const response = await getList();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      items: [{ id: equipmentId, inventoryNumber: 'PC-001' }],
+    });
+  });
+
   it('returns a paginated list with only the specified item fields and derived locations', async () => {
     app = await createApp();
     const prisma = app.get(PrismaService);
@@ -354,6 +365,7 @@ describe('equipment list API', () => {
     expect(await response.json()).toEqual({
       items: [
         {
+          id: equipmentId,
           inventoryNumber: 'PC-001',
           name: 'Компьютер',
           type: 'ПК',
@@ -363,6 +375,7 @@ describe('equipment list API', () => {
           registeredAt: registeredAt.toISOString(),
         },
         {
+          id: '66666666-6666-4666-8666-666666666666',
           inventoryNumber: 'PC-002',
           name: 'Принтер',
           type: 'Принтер',
@@ -372,6 +385,7 @@ describe('equipment list API', () => {
           registeredAt: registeredAt.toISOString(),
         },
         {
+          id: '77777777-7777-4777-8777-777777777777',
           inventoryNumber: 'PC-003',
           name: 'Компьютер',
           type: 'ПК',
@@ -381,6 +395,7 @@ describe('equipment list API', () => {
           registeredAt: registeredAt.toISOString(),
         },
         {
+          id: '88888888-8888-4888-8888-888888888888',
           inventoryNumber: 'PC-004',
           name: 'Компьютер',
           type: 'ПК',
@@ -390,6 +405,7 @@ describe('equipment list API', () => {
           registeredAt: registeredAt.toISOString(),
         },
         {
+          id: '99999999-9999-4999-8999-999999999999',
           inventoryNumber: 'PC-005',
           name: 'Компьютер',
           type: 'ПК',
