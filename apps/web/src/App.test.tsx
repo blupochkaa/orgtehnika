@@ -11,6 +11,7 @@ function App() {
 }
 
 type EquipmentListItem = {
+  id: string;
   inventoryNumber: string;
   name: string;
   type: string;
@@ -21,6 +22,7 @@ type EquipmentListItem = {
 };
 
 const equipment: EquipmentListItem = {
+  id: '44444444-4444-4444-8444-444444444444',
   inventoryNumber: 'PR-001',
   name: 'Принтер',
   type: 'Лазерный принтер',
@@ -63,6 +65,115 @@ describe('equipment list page', () => {
     vi.unstubAllGlobals();
   });
 
+  it('opens PR-001 by UUID, displays details and history, and returns to the list', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(listResponse([equipment]))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ...equipment,
+        description: 'Печать документов',
+        operations: [{
+          id: 'operation-1', type: 'REGISTRATION', occurredAt: '2026-12-15T10:00:00.000Z',
+          fromLocationLabel: null, toLocationLabel: 'Старый кабинет', reason: 'AVAILABLE',
+        }],
+        writeoffDecision: null,
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    await act(async () => root.render(<App />));
+
+    const open = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'PR-001');
+    expect(open).toBeDefined();
+    if (!open) throw new Error('Inventory number is not a button');
+    await act(async () => open.click());
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`/api/equipment/${equipment.id}`);
+    expect(container.textContent).toContain('Печать документов');
+    expect(container.textContent).toContain('История операций');
+    expect(container.textContent).toContain('Регистрация');
+    expect(container.textContent).toContain('Старый кабинет');
+    expect(container.textContent).toContain('AVAILABLE');
+    const back = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Вернуться к списку'));
+    expect(back).toBeDefined();
+    if (!back) throw new Error('Back button is missing');
+    await act(async () => back.click());
+    expect(container.querySelector('input[type="search"]')).not.toBeNull();
+    expect(container.textContent).toContain('PR-001');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows an empty history for a limited employee response', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(listResponse([equipment]))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...equipment, operations: [] }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })));
+    await act(async () => root.render(<App />));
+    const open = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'PR-001');
+    if (!open) throw new Error('Inventory number is not a button');
+    await act(async () => open.click());
+    expect(container.textContent).toContain('История операций пуста');
+  });
+
+  it('shows a detail error without treating it as empty history', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(listResponse([equipment]))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        code: 'DATABASE_UNAVAILABLE', message: 'База данных временно недоступна.',
+      }), { status: 503, headers: { 'Content-Type': 'application/json' } })));
+    await act(async () => root.render(<App />));
+    const open = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'PR-001');
+    if (!open) throw new Error('Inventory number is not a button');
+    await act(async () => open.click());
+    expect(container.textContent).toContain('База данных временно недоступна.');
+    expect(container.textContent).not.toContain('История операций пуста');
+  });
+
+  it.each([
+    [401, 'expired'],
+    [403, 'denied'],
+  ])('passes detail HTTP %i to the existing access handler', async (status, handler) => {
+    const onSessionExpired = vi.fn();
+    const onAccessDenied = vi.fn();
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(listResponse([equipment]))
+      .mockResolvedValueOnce(new Response(null, { status })));
+    await act(async () => root.render(
+      <EquipmentList onSessionExpired={onSessionExpired} onAccessDenied={onAccessDenied} />,
+    ));
+    const open = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'PR-001');
+    if (!open) throw new Error('Inventory number is not a button');
+    await act(async () => open.click());
+    expect(onSessionExpired).toHaveBeenCalledTimes(handler === 'expired' ? 1 : 0);
+    expect(onAccessDenied).toHaveBeenCalledTimes(handler === 'denied' ? 1 : 0);
+    expect(container.textContent).not.toContain('История операций пуста');
+  });
+
+  it('retains the search and results when returning from details', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(listResponse([equipment]))
+      .mockResolvedValueOnce(listResponse([equipment]))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...equipment, operations: [] }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+    await act(async () => root.render(<App />));
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]');
+    const form = input?.closest('form');
+    if (!input || !form) throw new Error('Search form is missing');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'PR-001');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const open = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'PR-001');
+    if (!open) throw new Error('Inventory number is not a button');
+    await act(async () => open.click());
+    const back = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Вернуться к списку'));
+    if (!back) throw new Error('Back button is missing');
+    await act(async () => back.click());
+    expect(container.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe('PR-001');
+    expect(container.textContent).toContain('PR-001');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it('renders the page title and equipment table', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       listResponse([equipment]),
@@ -72,7 +183,7 @@ describe('equipment list page', () => {
     await act(async () => root.render(<App />));
 
     expect(container.querySelector('h1')?.textContent).toBe('Учёт оргтехники');
-    expect(fetchMock).toHaveBeenCalledWith('/api/equipment');
+    expect(fetchMock).toHaveBeenCalledWith('/api/equipment', { cache: 'no-store' });
     expect(
       Array.from(container.querySelectorAll('thead th')).map((cell) =>
         cell.textContent?.trim(),

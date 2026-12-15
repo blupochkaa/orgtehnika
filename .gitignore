@@ -33,3 +33,6 @@ npm-debug.log*
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Local database backups
+backup-before-equipment-issue.sql

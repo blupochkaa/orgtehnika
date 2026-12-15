@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Next, Post, Req, Res } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { AuthConfig } from './auth-config.js';
+import { getCsrfToken } from './auth-csrf.js';
 import { csrfTokenEndpoint } from './auth-http.js';
 import { AuthService, type AuthIdentity } from './auth.service.js';
 
@@ -39,8 +40,14 @@ export class AuthController {
   }
 
   @Get('session')
-  async session(@Req() req: Request): Promise<ReturnType<typeof publicIdentity>> {
+  async session(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<ReturnType<typeof publicIdentity>> {
     const identity = await this.auth.currentUser(req.session?.userId, this.config.sourceIp(req));
+    const csrfToken = getCsrfToken(req.session);
+    await new Promise<void>((resolve, reject) => {
+      req.session.save((error: Error) => error ? reject(error) : resolve());
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-CSRF-Token', csrfToken);
     return publicIdentity(identity);
   }
 

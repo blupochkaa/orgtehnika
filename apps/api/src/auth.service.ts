@@ -124,7 +124,7 @@ export class AuthService implements OnModuleInit {
 
   async equipmentAccess(
     identity: AuthIdentity,
-    action: 'read' | 'detail' | 'register',
+    action: 'read' | 'detail' | 'register' | 'issue',
     sourceIp: string,
   ): Promise<'all' | 'own'> {
     const roles = identity.roles;
