@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { EquipmentRegistrationController } from './equipment-registration.controller.js';
+import { EquipmentRegistrationLocationsController, EquipmentRegistrationLocationsService } from './equipment-registration-locations.controller.js';
 import { EquipmentDetailsService } from './equipment-details.service.js';
 import { EquipmentListService } from './equipment-list.service.js';
 import { EquipmentRegistrationService } from './equipment-registration.service.js';
@@ -11,7 +12,7 @@ import { AuthService } from './auth.service.js';
 import { LoginAttemptLimiter } from './login-attempt-limiter.js';
 
 @Module({
-  controllers: [EquipmentRegistrationController, AuthController],
+  controllers: [EquipmentRegistrationController, EquipmentRegistrationLocationsController, AuthController],
   providers: [
     PrismaService,
     AuthConfig,
@@ -21,6 +22,7 @@ import { LoginAttemptLimiter } from './login-attempt-limiter.js';
     EquipmentDetailsService,
     EquipmentListService,
     EquipmentRegistrationService,
+    EquipmentRegistrationLocationsService,
   ],
   exports: [PrismaService],
 })

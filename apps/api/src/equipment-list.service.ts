@@ -17,6 +17,7 @@ const EQUIPMENT_STATUSES = new Set<string>(Object.values(EquipmentStatus));
 const DATABASE_CONNECTION_ERROR_CODES = new Set(['P1001', 'P1002', 'P1017']);
 
 export interface EquipmentListItem {
+  id: string;
   inventoryNumber: string;
   name: string;
   type: string;
@@ -142,6 +143,7 @@ export class EquipmentListService {
 
       return {
         items: rows.map((row) => ({
+          id: row.id,
           inventoryNumber: row.inventoryNumber,
           name: row.name,
           type: row.type,
