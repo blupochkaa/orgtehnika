@@ -199,6 +199,7 @@ model Operation {
   user             User              @relation("OperationAuthor", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   writeoffDecisionById WriteoffDecision? @relation("WriteoffDecisionById", fields: [writeoffDecisionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "operation_writeoff_decision_id_fkey")
   writeoffDecision     WriteoffDecision? @relation("WriteoffDecisionByEquipment", fields: [writeoffDecisionId, equipmentId], references: [id, equipmentId], onDelete: Restrict, onUpdate: Restrict, map: "operation_writeoff_decision_equipment_fkey")
+  issueRequest         EquipmentIssueRequest?
 
   @@unique([writeoffDecisionId, equipmentId], map: "operation_writeoff_decision_id_equipment_id_key")
   @@map("operation")
@@ -232,4 +233,23 @@ model SecurityEvent {
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Restrict)
 
   @@map("security_event")
+}
+
+model EquipmentIssueRequest {
+  requestId       String   @id @map("request_id") @db.Uuid
+  actorUserId     String   @map("actor_user_id") @db.Uuid
+  actorRoles      String[] @map("actor_roles")
+  equipmentId     String   @map("equipment_id") @db.Uuid
+  employeeId      String   @map("employee_id") @db.Uuid
+  plannedReturnAt DateTime @map("planned_return_at") @db.Timestamptz(6)
+  state           String   @db.VarChar(16)
+  operationId     String?  @unique @map("operation_id") @db.Uuid
+  errorStatus     Int?     @map("error_status")
+  errorCode       String?  @map("error_code") @db.VarChar(100)
+  errorMessage    String?  @map("error_message")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  operation Operation? @relation(fields: [operationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("equipment_issue_request")
 }

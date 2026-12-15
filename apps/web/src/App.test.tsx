@@ -183,7 +183,7 @@ describe('equipment list page', () => {
     await act(async () => root.render(<App />));
 
     expect(container.querySelector('h1')?.textContent).toBe('Учёт оргтехники');
-    expect(fetchMock).toHaveBeenCalledWith('/api/equipment');
+    expect(fetchMock).toHaveBeenCalledWith('/api/equipment', { cache: 'no-store' });
     expect(
       Array.from(container.querySelectorAll('thead th')).map((cell) =>
         cell.textContent?.trim(),

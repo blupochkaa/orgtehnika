@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { EquipmentRegistration } from './EquipmentRegistration';
+import { EquipmentIssue } from './EquipmentIssue';
+import { readIssueRequest, type IssueRequest } from './issue-request-store';
 
 interface EquipmentListItem {
   id: string;
@@ -146,6 +148,7 @@ export function App() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [issuePending, setIssuePending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
 
@@ -214,6 +217,33 @@ export function App() {
       if (error instanceof ApiResponseError && error.status === 403) {
         denyAccess();
         return false;
+      }
+      throw error;
+    }
+  }, [expireSession, denyAccess]);
+
+  const verifyIssueSession = useCallback(async (actorUserId: string, roles: string[]): Promise<string | null> => {
+    try {
+      const current = await getSession();
+      if (current.session.id !== actorUserId || current.session.roles.length !== roles.length
+          || current.session.roles.some((role) => !roles.includes(role))) {
+        setAuth({ kind: 'error', message: 'Сессия или права доступа изменились. Повторите проверку.' });
+        return null;
+      }
+      setAuth((previous) => previous.kind === 'authenticated'
+        && previous.session.id === current.session.id
+        && previous.session.roles.length === current.session.roles.length
+        && previous.session.roles.every((role) => current.session.roles.includes(role))
+        ? { kind: 'authenticated', session: current.session, csrf: current.csrf } : previous);
+      return current.csrf;
+    } catch (error) {
+      if (error instanceof ApiResponseError && error.status === 401) {
+        expireSession();
+        return null;
+      }
+      if (error instanceof ApiResponseError && error.status === 403) {
+        denyAccess();
+        return null;
       }
       throw error;
     }
@@ -308,7 +338,7 @@ export function App() {
       <>
         <div className="session-bar">
           <span>{auth.session.username}</span>
-          <button type="button" onClick={() => void logout()} disabled={busy}>Выйти</button>
+          <button type="button" onClick={() => void logout()} disabled={busy || issuePending}>Выйти</button>
           {actionError && <p role="alert" className="error-message">{actionError}</p>}
         </div>
         <EquipmentList
@@ -316,7 +346,10 @@ export function App() {
           onAccessDenied={denyAccess}
           csrf={auth.csrf}
           roles={auth.session.roles}
+          actorUserId={auth.session.id}
+          onVerifyIssueSession={verifyIssueSession}
           onRefreshSession={refreshRegistrationSession}
+          onIssuePendingChange={setIssuePending}
         />
       </>
     );
@@ -366,13 +399,19 @@ export function EquipmentList({
   onAccessDenied,
   csrf,
   roles = [],
+  actorUserId,
+  onVerifyIssueSession,
   onRefreshSession,
+  onIssuePendingChange,
 }: {
   onSessionExpired: () => void;
   onAccessDenied: () => void;
   csrf?: string;
   roles?: string[];
+  actorUserId?: string;
+  onVerifyIssueSession?: (actorUserId: string, roles: string[]) => Promise<string | null>;
   onRefreshSession?: () => Promise<boolean>;
+  onIssuePendingChange?: (pending: boolean) => void;
 }) {
   const [items, setItems] = useState<EquipmentListItem[]>([]);
   const [searchValue, setSearchValue] = useState('');
@@ -383,13 +422,14 @@ export function EquipmentList({
   const [registering, setRegistering] = useState(false);
   const [registered, setRegistered] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [listStale, setListStale] = useState(false);
 
   useEffect(() => {
     let active = true;
 
     async function loadEquipment(): Promise<void> {
       try {
-        const response = await fetch(requestUrl);
+        const response = await fetch(requestUrl, { cache: 'no-store' });
         if (response.status === 401 || response.status === 403) {
           if (active) {
             if (response.status === 401) onSessionExpired();
@@ -454,9 +494,24 @@ export function EquipmentList({
     return (
       <EquipmentDetailsView
         id={selectedId}
-        onBack={() => setSelectedId(null)}
+        onBack={() => {
+          setSelectedId(null);
+          if (listStale) {
+            setListStale(false);
+            setLoading(true);
+            setError(null);
+            setRequestNumber((number) => number + 1);
+          }
+        }}
+        onMayHaveChanged={() => setListStale(true)}
+        onIssuePendingChange={onIssuePendingChange}
         onSessionExpired={onSessionExpired}
         onAccessDenied={onAccessDenied}
+        csrf={csrf}
+        roles={roles}
+        actorUserId={actorUserId}
+        onVerifyIssueSession={onVerifyIssueSession}
+        onRefreshSession={onRefreshSession}
       />
     );
   }
@@ -570,22 +625,58 @@ export function EquipmentList({
 }
 
 function EquipmentDetailsView({
-  id, onBack, onSessionExpired, onAccessDenied,
+  id, onBack, onMayHaveChanged, onIssuePendingChange, onSessionExpired, onAccessDenied, csrf, roles, actorUserId,
+  onVerifyIssueSession, onRefreshSession,
 }: {
   id: string;
   onBack: () => void;
+  onMayHaveChanged: () => void;
+  onIssuePendingChange?: (pending: boolean) => void;
   onSessionExpired: () => void;
   onAccessDenied: () => void;
+  csrf?: string;
+  roles: string[];
+  actorUserId?: string;
+  onVerifyIssueSession?: (actorUserId: string, roles: string[]) => Promise<string | null>;
+  onRefreshSession?: () => Promise<boolean>;
 }) {
   const [details, setDetails] = useState<EquipmentDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [issuing, setIssuing] = useState(false);
+  const [issuePending, setIssuePending] = useState(false);
+  const [issued, setIssued] = useState(false);
+  const [detailsStale, setDetailsStale] = useState(false);
+  const [requestNumber, setRequestNumber] = useState(0);
+  const [storedIssue, setStoredIssue] = useState<IssueRequest | null>(null);
+  const [storageReady, setStorageReady] = useState(false);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const canIssue = roles.some((role) => role === 'Администратор' || role === 'Ответственный за оргтехнику');
+
+  useEffect(() => {
+    if (!actorUserId || !onVerifyIssueSession || !canIssue) {
+      setStoredIssue(null);
+      setIssuing(false);
+      setStorageReady(false);
+      return;
+    }
+    let active = true;
+    readIssueRequest(id).then((request) => {
+      if (!active) return;
+      setStoredIssue(request);
+      if (request) setIssuing(true);
+      setStorageReady(true);
+    }, () => {
+      if (active) setStorageError('Не удалось открыть хранилище запросов. Выдача недоступна.');
+    });
+    return () => { active = false; };
+  }, [id, actorUserId, onVerifyIssueSession, canIssue]);
 
   useEffect(() => {
     let active = true;
     async function load(): Promise<void> {
       try {
-        const response = await fetch(`/api/equipment/${encodeURIComponent(id)}`, { credentials: 'same-origin' });
+        const response = await fetch(`/api/equipment/${encodeURIComponent(id)}`, { credentials: 'same-origin', cache: 'no-store' });
         if (response.status === 401 || response.status === 403) {
           if (active) {
             if (response.status === 401) onSessionExpired();
@@ -605,18 +696,63 @@ function EquipmentDetailsView({
     }
     void load();
     return () => { active = false; };
-  }, [id, onSessionExpired, onAccessDenied]);
+  }, [id, onSessionExpired, onAccessDenied, requestNumber]);
+
+  function reloadCard(confirmed: boolean): void {
+    setIssuing(false);
+    setIssued(confirmed);
+    setDetails(null);
+    setDetailsStale(false);
+    setError(null);
+    setLoading(true);
+    setRequestNumber((number) => number + 1);
+  }
 
   return (
     <main className="page-shell">
       <header className="page-header"><h1>Карточка оргтехники</h1></header>
       <section className="equipment-panel equipment-details">
-        <button type="button" onClick={onBack}>Вернуться к списку</button>
+        <button type="button" onClick={onBack} disabled={issuePending}>Вернуться к списку</button>
+        {issued && <p role="status">Оборудование выдано.</p>}
         {loading && <p role="status">Загрузка карточки…</p>}
         {error && <p role="alert" className="error-message">{error}</p>}
+        {storageError && <p role="alert" className="error-message">{storageError}</p>}
         {details && (
           <>
             <h2>{details.inventoryNumber} — {details.name}</h2>
+            {!issuing && storedIssue && (
+              <button type="button" onClick={() => setIssuing(true)}>Открыть незавершённый запрос</button>
+            )}
+            {!issuing && !storedIssue && storageReady && details.status === 'AVAILABLE' && csrf && onRefreshSession
+              && canIssue && (
+              <button type="button" onClick={() => { setIssued(false); setIssuing(true); }}>Выдать сотруднику</button>
+            )}
+            {issuing && csrf && onRefreshSession && actorUserId && onVerifyIssueSession && (
+              <EquipmentIssue
+                equipmentId={id}
+                csrf={csrf}
+                actorUserId={actorUserId}
+                roles={roles}
+                storedIssue={storedIssue}
+                onStoredIssueChange={setStoredIssue}
+                onVerifySession={onVerifyIssueSession}
+                onClose={() => setIssuing(false)}
+                onIssued={() => reloadCard(true)}
+                onCheckCard={() => reloadCard(false)}
+                onMayHaveChanged={() => {
+                  setDetailsStale(true);
+                  onMayHaveChanged();
+                }}
+                onPendingChange={(pending) => {
+                  setIssuePending(pending);
+                  onIssuePendingChange?.(pending);
+                }}
+                onSessionExpired={onSessionExpired}
+                onAccessDenied={onAccessDenied}
+                onRefreshSession={onRefreshSession}
+              />
+            )}
+            {!detailsStale && <>
             <dl>
               <dt>Тип</dt><dd>{details.type}</dd>
               <dt>Статус</dt><dd>{STATUS_LABELS[details.status] ?? details.status}</dd>
@@ -659,6 +795,7 @@ function EquipmentDetailsView({
                 ))}
               </ol>
             )}
+            </>}
           </>
         )}
       </section>
