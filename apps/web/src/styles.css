@@ -50,6 +50,55 @@ h1 {
   box-shadow: 0 0.5rem 1.5rem rgb(28 48 78 / 6%);
 }
 
+.session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+  max-width: 78rem;
+  margin: 0 auto;
+  padding: 1rem 2rem 0;
+}
+
+.login-panel {
+  max-width: 28rem;
+  padding: 1.5rem;
+}
+
+.login-panel h2 {
+  margin-top: 0;
+}
+
+.login-form {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.login-form input {
+  min-width: 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.45rem;
+  font: inherit;
+}
+
+.login-form button,
+.session-bar button {
+  padding: 0.7rem 1.25rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: #1e5b92;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+
+.login-form button:disabled,
+.session-bar button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
 .search-form {
   display: grid;
   gap: 0.625rem;

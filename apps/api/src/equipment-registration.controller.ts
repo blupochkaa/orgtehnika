@@ -6,9 +6,8 @@ import {
   Post,
   Query,
   Req,
-  UnauthorizedException,
+  UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
 import type { Equipment } from '@prisma/client';
 import {
   EquipmentListService,
@@ -17,50 +16,60 @@ import {
 import {
   EquipmentDetailsService,
   type EquipmentDetailsResponse,
+  type EmployeeEquipmentDetailsResponse,
 } from './equipment-details.service.js';
 import { EquipmentRegistrationService } from './equipment-registration.service.js';
-
-interface AuthenticatedRequest extends Request {
-  user?: { id?: unknown };
-}
+import { AuthGuard, type AuthenticatedRequest } from './auth.guard.js';
+import { AuthService } from './auth.service.js';
 
 @Controller('equipment')
+@UseGuards(AuthGuard)
 export class EquipmentRegistrationController {
   constructor(
     private readonly registration: EquipmentRegistrationService,
     private readonly equipmentList: EquipmentListService,
     private readonly equipmentDetails: EquipmentDetailsService,
+    private readonly auth: AuthService,
   ) {}
 
   @Get()
-  getList(
+  async getList(
     @Query() query: Record<string, unknown>,
+    @Req() request: AuthenticatedRequest,
   ): Promise<EquipmentListResponse> {
+    const scope = await this.auth.equipmentAccess(request.user, 'read', request.sourceIp);
+    if (scope === 'own') {
+      const employeeId = request.user.employeeId;
+      if (!employeeId) {
+        throw new Error('Verified employee identity is missing');
+      }
+      return this.equipmentList.listForEmployee(query, employeeId);
+    }
     return this.equipmentList.list(query);
   }
 
   @Get(':id')
-  getDetails(@Param('id') id: string): Promise<EquipmentDetailsResponse> {
+  async getDetails(
+    @Param('id') id: string,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<EquipmentDetailsResponse | EmployeeEquipmentDetailsResponse> {
+    const scope = await this.auth.equipmentAccess(request.user, 'detail', request.sourceIp);
+    if (scope === 'own') {
+      const employeeId = request.user.employeeId;
+      if (!employeeId) {
+        throw new Error('Verified employee identity is missing');
+      }
+      return this.equipmentDetails.getForEmployee(id, employeeId);
+    }
     return this.equipmentDetails.getById(id);
   }
 
   @Post()
-  register(
+  async register(
     @Body() input: unknown,
     @Req() request: AuthenticatedRequest,
   ): Promise<Equipment> {
-    const userId = request.user?.id;
-    if (typeof userId !== 'string' || !isUuid(userId)) {
-      throw new UnauthorizedException({
-        code: 'UNAUTHENTICATED',
-        message: 'Для регистрации требуется авторизованная пользовательская сессия.',
-      });
-    }
-
-    return this.registration.register(input, userId);
+    await this.auth.equipmentAccess(request.user, 'register', request.sourceIp);
+    return this.registration.register(input, request.user.id);
   }
-}
-
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }

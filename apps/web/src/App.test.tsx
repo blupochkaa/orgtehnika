@@ -3,7 +3,12 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App } from './App';
+import { EquipmentList } from './App';
+
+const ignoreAccessChange = () => undefined;
+function App() {
+  return <EquipmentList onSessionExpired={ignoreAccessChange} onAccessDenied={ignoreAccessChange} />;
+}
 
 type EquipmentListItem = {
   inventoryNumber: string;

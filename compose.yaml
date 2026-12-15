@@ -33,6 +33,10 @@ services:
           echo "SHADOW_DATABASE_NAME must be different from POSTGRES_DB." >&2
           exit 1
         fi
+        if [ -z "$$AUTH_SESSION_SECRET" ] || [ "$$AUTH_SESSION_SECRET" = "CHANGE_ME_BEFORE_USE" ]; then
+          echo "Set a private AUTH_SESSION_SECRET in .env before startup." >&2
+          exit 1
+        fi
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-orgtehnika}
       POSTGRES_USER: ${POSTGRES_USER:-orgtehnika}
@@ -43,6 +47,7 @@ services:
       APP_RUNTIME_PASSWORD_URLENCODED: ${APP_RUNTIME_PASSWORD_URLENCODED:?Set URL-encoded APP_RUNTIME_PASSWORD_URLENCODED in .env}
       DB_MIGRATOR_PASSWORD_URLENCODED: ${DB_MIGRATOR_PASSWORD_URLENCODED:?Set URL-encoded DB_MIGRATOR_PASSWORD_URLENCODED in .env}
       SHADOW_DATABASE_NAME: ${SHADOW_DATABASE_NAME:-orgtehnika_shadow}
+      AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:?Set AUTH_SESSION_SECRET in .env}
     restart: "no"
 
   postgres:
@@ -104,6 +109,10 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       DATABASE_URL: "postgresql://app_runtime:${APP_RUNTIME_PASSWORD_URLENCODED:?Set URL-encoded APP_RUNTIME_PASSWORD_URLENCODED in .env}@postgres:5432/${POSTGRES_DB:-orgtehnika}?schema=public"
+      AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:?Set AUTH_SESSION_SECRET in .env}
+      AUTH_ALLOWED_ORIGIN: ${AUTH_ALLOWED_ORIGIN:?Set AUTH_ALLOWED_ORIGIN in .env}
+      AUTH_LOCAL_INSECURE: "false"
+      AUTH_TRUSTED_PROXIES: ${AUTH_PROXY_IP:-172.30.251.2}
     ports:
       - "127.0.0.1:${API_PORT:-3000}:3000"
     volumes:
@@ -114,6 +123,12 @@ services:
         condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
+    networks:
+      default:
+      auth_proxy:
+        ipv4_address: ${AUTH_API_IP:-172.30.251.3}
+        aliases:
+          - api-auth
 
   web:
     build:
@@ -134,7 +149,6 @@ services:
 
   caddy:
     image: caddy:2-alpine
-    profiles: ["lan"]
     environment:
       LAN_HOST: ${LAN_HOST:-localhost}
     ports:
@@ -147,6 +161,16 @@ services:
     depends_on:
       - api
       - web
+    networks:
+      default:
+      auth_proxy:
+        ipv4_address: ${AUTH_PROXY_IP:-172.30.251.2}
+
+networks:
+  auth_proxy:
+    ipam:
+      config:
+        - subnet: ${AUTH_PROXY_SUBNET:-172.30.251.0/24}
 
 volumes:
   postgres_data:
