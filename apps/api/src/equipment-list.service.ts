@@ -38,7 +38,18 @@ export interface EquipmentListResponse {
 export class EquipmentListService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async listForEmployee(query: Record<string, unknown>, employeeId: string): Promise<EquipmentListResponse> {
+    return this.listWithScope(query, employeeId);
+  }
+
   async list(query: Record<string, unknown>): Promise<EquipmentListResponse> {
+    return this.listWithScope(query);
+  }
+
+  private async listWithScope(
+    query: Record<string, unknown>,
+    employeeId?: string,
+  ): Promise<EquipmentListResponse> {
     const page = parsePositiveInteger(query, 'page', 1);
     const pageSize = parsePositiveInteger(
       query,
@@ -71,7 +82,9 @@ export class EquipmentListService {
       throw invalidQueryParameter('sortOrder');
     }
 
-    const where: Prisma.EquipmentWhereInput = {};
+    const where: Prisma.EquipmentWhereInput = employeeId === undefined
+      ? {}
+      : { employeeId, status: EquipmentStatus.ISSUED };
     if (search) {
       where.OR = [
         {
@@ -89,7 +102,11 @@ export class EquipmentListService {
       ];
     }
     if (status !== undefined) {
-      where.status = status;
+      if (employeeId === undefined) {
+        where.status = status;
+      } else {
+        where.AND = [{ status }];
+      }
     }
     if (type !== undefined) {
       where.type = type;

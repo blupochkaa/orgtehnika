@@ -2,7 +2,7 @@
     tls internal
 
     handle /api/* {
-        reverse_proxy api:3000
+        reverse_proxy api-auth:3000
     }
 
     handle {

@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma.service.js';
+import { listenAsAdministrator } from './authenticated-fixture.js';
 
 type EquipmentFixture = {
   id: string;
@@ -75,6 +76,7 @@ const employeeId = '33333333-3333-4333-8333-333333333333';
 const repairOrganizationId = '55555555-5555-4555-8555-555555555555';
 const detailsActorUserId = '66666666-6666-4666-8666-666666666666';
 const registeredAt = new Date('2026-12-15T10:00:00.000Z');
+let sessionHeaders: Record<string, string> = {};
 
 function createEquipment(
   overrides: Partial<EquipmentFixture> = {},
@@ -150,7 +152,7 @@ async function createApp(): Promise<INestApplication> {
 
   const application = await NestFactory.create(AppModule, { logger: false });
   application.setGlobalPrefix('api');
-  await application.listen(0, '127.0.0.1');
+  sessionHeaders = await listenAsAdministrator(application, detailsActorUserId);
   return application;
 }
 
@@ -293,7 +295,7 @@ describe('equipment list API', () => {
   });
 
   async function getList(query = '') {
-    return fetch(`${await app!.getUrl()}/api/equipment${query}`);
+    return fetch(`${await app!.getUrl()}/api/equipment${query}`, { headers: sessionHeaders });
   }
 
   it('returns a paginated list with only the specified item fields and derived locations', async () => {
@@ -669,7 +671,7 @@ describe('equipment list API', () => {
 
   describe('equipment details API', () => {
     async function getDetails(id = equipmentId) {
-      return fetch(`${await app!.getUrl()}/api/equipment/${id}`);
+      return fetch(`${await app!.getUrl()}/api/equipment/${id}`, { headers: sessionHeaders });
     }
 
     function operationResponse(operation: EquipmentOperationFixture) {

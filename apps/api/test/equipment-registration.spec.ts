@@ -1,10 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import type { INestApplication } from '@nestjs/common';
-import type { NextFunction, Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma.service.js';
+import { listenAsAdministrator } from './authenticated-fixture.js';
 
 const validInput: Record<string, unknown> = {
   inventoryNumber: 'PC-001',
@@ -15,6 +15,7 @@ const validInput: Record<string, unknown> = {
 
 const actorId = '33333333-3333-4333-8333-333333333333';
 const equipmentId = '44444444-4444-4444-8444-444444444444';
+let sessionHeaders: Record<string, string> = {};
 
 function createTransactionClient() {
   const registeredAt = new Date('2026-12-15T10:00:00.000Z');
@@ -67,15 +68,12 @@ async function createApp(sessionUserId?: string): Promise<INestApplication> {
 
   const application = await NestFactory.create(AppModule, { logger: false });
   application.setGlobalPrefix('api');
+  sessionHeaders = {};
   if (sessionUserId) {
-    application.use((request: Request, _response: Response, next: NextFunction) => {
-      (request as Request & { user?: { id: string } }).user = {
-        id: sessionUserId,
-      };
-      next();
-    });
+    sessionHeaders = await listenAsAdministrator(application, sessionUserId);
+  } else {
+    await application.listen(0, '127.0.0.1');
   }
-  await application.listen(0, '127.0.0.1');
   return application;
 }
 
@@ -110,7 +108,7 @@ describe('equipment registration API', () => {
 
     const response = await fetch(`${await app.getUrl()}/api/equipment`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...sessionHeaders, 'content-type': 'application/json' },
       body: JSON.stringify(validInput),
     });
 
@@ -129,7 +127,7 @@ describe('equipment registration API', () => {
 
     const response = await fetch(`${await app.getUrl()}/api/equipment`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...sessionHeaders, 'content-type': 'application/json' },
       body: JSON.stringify({
         ...validInput,
         inventoryNumber: '  pc-001  ',
@@ -189,7 +187,7 @@ describe('equipment registration API', () => {
 
     const response = await fetch(`${await app.getUrl()}/api/equipment`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...sessionHeaders, 'content-type': 'application/json' },
       body: JSON.stringify({
         inventoryNumber: 'PR-002',
         name: 'Принтер',
@@ -223,7 +221,7 @@ describe('equipment registration API', () => {
 
     const response = await fetch(`${await app.getUrl()}/api/equipment`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...sessionHeaders, 'content-type': 'application/json' },
       body: JSON.stringify({ ...validInput, status: 'ISSUED' }),
     });
 
@@ -243,7 +241,7 @@ describe('equipment registration API', () => {
 
     const response = await fetch(`${await app.getUrl()}/api/equipment`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...sessionHeaders, 'content-type': 'application/json' },
       body: JSON.stringify({ ...validInput, actorUserId: actorId }),
     });
 
@@ -264,7 +262,7 @@ describe('equipment registration API', () => {
 
     const response = await fetch(`${await app.getUrl()}/api/equipment`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...sessionHeaders, 'content-type': 'application/json' },
       body: JSON.stringify(validInput),
     });
 
@@ -282,7 +280,7 @@ describe('equipment registration API', () => {
 
     const response = await fetch(`${await app.getUrl()}/api/equipment`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...sessionHeaders, 'content-type': 'application/json' },
       body: JSON.stringify(validInput),
     });
 
@@ -305,7 +303,7 @@ describe('equipment registration API', () => {
 
     const response = await fetch(`${await app.getUrl()}/api/equipment`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...sessionHeaders, 'content-type': 'application/json' },
       body: JSON.stringify(validInput),
     });
 
@@ -330,7 +328,7 @@ describe('equipment registration API', () => {
 
     const response = await fetch(`${await app.getUrl()}/api/equipment`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...sessionHeaders, 'content-type': 'application/json' },
       body: JSON.stringify(validInput),
     });
 
@@ -354,7 +352,7 @@ describe('equipment registration API', () => {
 
     const response = await fetch(`${await app.getUrl()}/api/equipment`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...sessionHeaders, 'content-type': 'application/json' },
       body: JSON.stringify(validInput),
     });
 

@@ -4,7 +4,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { EquipmentStatus, Prisma } from '@prisma/client';
+import { EquipmentStatus, LocationType, OperationType, Prisma } from '@prisma/client';
 import type { Equipment } from '@prisma/client';
 import { getEquipmentCurrentLocation } from './equipment-location.js';
 import { PrismaService } from './prisma.service.js';
@@ -54,17 +54,81 @@ export type EquipmentDetailsResponse = Equipment & {
   writeoffDecision: WriteoffDecisionDetails | null;
 };
 
+export interface EmployeeEquipmentDetailsResponse {
+  id: string;
+  inventoryNumber: string;
+  name: string;
+  type: string;
+  status: EquipmentStatus;
+  technicalState: Equipment['technicalState'];
+  currentLocation: string | null;
+  registeredAt: Date;
+  operations: Array<{
+    id: string;
+    type: OperationType;
+    occurredAt: Date;
+    plannedReturnAt: Date | null;
+  }>;
+}
+
 @Injectable()
 export class EquipmentDetailsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getById(id: string): Promise<EquipmentDetailsResponse> {
-    if (!UUID_PATTERN.test(id)) {
-      throw new BadRequestException({
-        code: 'VALIDATION_ERROR',
-        message: 'Некорректный идентификатор оборудования.',
+  async getForEmployee(id: string, employeeId: string): Promise<EmployeeEquipmentDetailsResponse> {
+    validateEquipmentId(id);
+    try {
+      const equipment = await this.prisma.equipment.findFirst({
+        where: { id, employeeId, status: EquipmentStatus.ISSUED },
+        select: {
+          id: true,
+          inventoryNumber: true,
+          name: true,
+          type: true,
+          status: true,
+          technicalState: true,
+          registeredAt: true,
+          employee: { select: { surname: true, firstName: true, patronymic: true } },
+          operations: {
+            where: {
+              OR: [
+                { type: OperationType.ISSUE, toLocationType: LocationType.EMPLOYEE, toLocationId: employeeId },
+                { type: OperationType.RETURN, fromLocationType: LocationType.EMPLOYEE, fromLocationId: employeeId },
+              ],
+            },
+            orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
+            select: { id: true, type: true, occurredAt: true, plannedReturnAt: true },
+          },
+        },
       });
+      if (!equipment) {
+        throw equipmentNotFound();
+      }
+      return {
+        id: equipment.id,
+        inventoryNumber: equipment.inventoryNumber,
+        name: equipment.name,
+        type: equipment.type,
+        status: equipment.status,
+        technicalState: equipment.technicalState,
+        registeredAt: equipment.registeredAt,
+        currentLocation: getEquipmentCurrentLocation({
+          room: null, warehouse: null, employee: equipment.employee, repairOrganization: null,
+        }),
+        operations: equipment.operations.map((operation) => ({
+          id: operation.id,
+          type: operation.type,
+          occurredAt: operation.occurredAt,
+          plannedReturnAt: operation.type === OperationType.RETURN ? null : operation.plannedReturnAt,
+        })),
+      };
+    } catch (error) {
+      throwDatabaseError(error);
     }
+  }
+
+  async getById(id: string): Promise<EquipmentDetailsResponse> {
+    validateEquipmentId(id);
 
     try {
       const equipment = await this.prisma.equipment.findUnique({
@@ -95,10 +159,7 @@ export class EquipmentDetailsService {
       });
 
       if (!equipment) {
-        throw new NotFoundException({
-          code: 'EQUIPMENT_NOT_FOUND',
-          message: 'Оборудование не найдено.',
-        });
+        throw equipmentNotFound();
       }
 
       const {
@@ -126,20 +187,39 @@ export class EquipmentDetailsService {
         writeoffDecision,
       };
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientInitializationError ||
-        (error instanceof Prisma.PrismaClientKnownRequestError &&
-          DATABASE_CONNECTION_ERROR_CODES.has(error.code))
-      ) {
-        throw new ServiceUnavailableException({
-          code: 'DATABASE_UNAVAILABLE',
-          message: 'База данных временно недоступна. Повторите попытку позже.',
-        });
-      }
-
-      throw error;
+      throwDatabaseError(error);
     }
   }
+}
+
+function validateEquipmentId(id: string): void {
+  if (!UUID_PATTERN.test(id)) {
+    throw new BadRequestException({
+      code: 'VALIDATION_ERROR',
+      message: 'Некорректный идентификатор оборудования.',
+    });
+  }
+}
+
+function equipmentNotFound(): NotFoundException {
+  return new NotFoundException({
+    code: 'EQUIPMENT_NOT_FOUND',
+    message: 'Оборудование не найдено.',
+  });
+}
+
+function throwDatabaseError(error: unknown): never {
+  if (
+    error instanceof Prisma.PrismaClientInitializationError ||
+    (error instanceof Prisma.PrismaClientKnownRequestError &&
+      DATABASE_CONNECTION_ERROR_CODES.has(error.code))
+  ) {
+    throw new ServiceUnavailableException({
+      code: 'DATABASE_UNAVAILABLE',
+      message: 'База данных временно недоступна. Повторите попытку позже.',
+    });
+  }
+  throw error;
 }
 
 function toEquipmentOperationDetails(

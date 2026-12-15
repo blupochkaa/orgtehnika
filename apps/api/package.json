@@ -7,6 +7,7 @@
     "start": "nest start",
     "start:dev": "nest start --watch",
     "build": "nest build",
+    "bootstrap:admin": "node dist/bootstrap-admin-entry.js",
     "test": "vitest run --config vitest.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:generate": "prisma generate",
@@ -26,12 +27,14 @@
     "@orgtehnika/contracts": "0.1.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "express-session": "1.19.0",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2"
   },
   "devDependencies": {
     "@nestjs/cli": "12.0.15",
     "@types/express": "5.0.6",
+    "@types/express-session": "1.19.0",
     "prisma": "7.10.1"
   }
 }
